@@ -28,6 +28,10 @@ export default function VideoPlayerModal({ room, onClose }) {
     right: null
   };
 
+  // Ordered sequence of available tour videos to play continuously as one connected tour
+  const playlistKeys = ['root', 'left', 'right'].filter((key) => Boolean(videoTree[key]?.url));
+  const isSingleVideo = playlistKeys.length <= 1;
+
   const [activeNodeKey, setActiveNodeKey] = useState(() => {
     if (videoTree.root?.url) return 'root';
     if (videoTree.left?.url) return 'left';
@@ -65,7 +69,8 @@ export default function VideoPlayerModal({ room, onClose }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleClose]);
 
-  // Ensure continuous looping playback while active, and stop/clean up on exit or navigation away
+  // Auto-play active clip (looping directly only if there is 1 video; otherwise onEnded chains all videos)
+  // and stop/clean up on exit or navigation away
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !currentVideoUrl) return;
@@ -75,7 +80,7 @@ export default function VideoPlayerModal({ room, onClose }) {
       video.setAttribute('src', currentVideoUrl);
       video.load();
     }
-    video.loop = true;
+    video.loop = isSingleVideo;
     video.muted = true;
     video.play().catch(() => {});
 
@@ -96,25 +101,36 @@ export default function VideoPlayerModal({ room, onClose }) {
       video.removeAttribute('src');
       video.load();
     };
-  }, [currentVideoUrl, stopAndCleanupVideo]);
+  }, [activeNodeKey, currentVideoUrl, isSingleVideo, stopAndCleanupVideo]);
 
   if (!room || (!room.videoUrl && !room.videoTree)) return null;
 
   const handleVideoEnded = () => {
+    if (isClosingRef.current) return;
+
+    if (playlistKeys.length > 1) {
+      const currentIdx = playlistKeys.indexOf(activeNodeKey);
+      const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % playlistKeys.length : 0;
+      setActiveNodeKey(playlistKeys[nextIdx]);
+      return;
+    }
+
     const video = videoRef.current;
-    if (video && !isClosingRef.current) {
+    if (video) {
       video.currentTime = 0;
       video.play().catch(() => {});
     }
   };
 
   const handleSwitchNode = (nodeKey) => {
-    setActiveNodeKey(nodeKey);
-    if (videoRef.current && !isClosingRef.current) {
-      videoRef.current.loop = true;
-      videoRef.current.currentTime = 0;
-      videoRef.current.play().catch(() => {});
+    if (nodeKey === activeNodeKey) {
+      if (videoRef.current && !isClosingRef.current) {
+        videoRef.current.currentTime = 0;
+        videoRef.current.play().catch(() => {});
+      }
+      return;
     }
+    setActiveNodeKey(nodeKey);
   };
 
   const formatPrice = (amt) => {
@@ -256,11 +272,11 @@ export default function VideoPlayerModal({ room, onClose }) {
           <div className="relative w-full bg-black flex items-center justify-center overflow-hidden">
             <video
               ref={videoRef}
-              key={currentVideoUrl}
+              key={`${activeNodeKey}-${currentVideoUrl}`}
               src={currentVideoUrl}
               controls
               autoPlay
-              loop
+              loop={isSingleVideo}
               muted
               playsInline
               webkit-playsinline="true"
