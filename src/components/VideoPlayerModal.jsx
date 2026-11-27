@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { 
   X, 
   Maximize2, 
@@ -7,38 +7,23 @@ import {
   Zap, 
   MapPin, 
   Building2,
-  Lock,
   Bed,
   UtensilsCrossed,
   Bath,
   GitFork,
-  ArrowRight,
-  ArrowLeft,
   VolumeX
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function VideoPlayerModal({ room, onClose }) {
-  if (!room || (!room.videoUrl && !room.videoTree)) return null;
-
   const { isAdmin, isAgent, user } = useAuth();
   const [isPip, setIsPip] = useState(false);
   const videoRef = useRef(null);
-
-  // Close on Escape key press
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  const isClosingRef = useRef(false);
 
   // Derive tree structure (with backward compatibility)
-  const videoTree = room.videoTree || {
-    root: room.videoUrl ? { id: 'sleeping_room', title: 'Sleeping Room', role: 'root', url: room.videoUrl } : null,
+  const videoTree = room?.videoTree || {
+    root: room?.videoUrl ? { id: 'sleeping_room', title: 'Sleeping Room', role: 'root', url: room.videoUrl } : null,
     left: null,
     right: null
   };
@@ -50,12 +35,83 @@ export default function VideoPlayerModal({ room, onClose }) {
     return 'root';
   });
 
-  const activeNode = videoTree[activeNodeKey] || videoTree.root || { title: 'Sleeping Room', url: room.videoUrl };
-  const currentVideoUrl = activeNode?.url || room.videoUrl;
+  const activeNode = videoTree[activeNodeKey] || videoTree.root || { title: 'Sleeping Room', url: room?.videoUrl };
+  const currentVideoUrl = activeNode?.url || room?.videoUrl;
+
+  const stopAndCleanupVideo = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.loop = false;
+    video.pause();
+    video.currentTime = 0;
+    video.removeAttribute('src');
+    video.load();
+  }, []);
+
+  const handleClose = useCallback(() => {
+    isClosingRef.current = true;
+    stopAndCleanupVideo();
+    onClose();
+  }, [onClose, stopAndCleanupVideo]);
+
+  // Close on Escape key press
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        handleClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleClose]);
+
+  // Ensure continuous looping playback while active, and stop/clean up on exit or navigation away
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !currentVideoUrl) return;
+
+    isClosingRef.current = false;
+    if (video.getAttribute('src') !== currentVideoUrl) {
+      video.setAttribute('src', currentVideoUrl);
+      video.load();
+    }
+    video.loop = true;
+    video.muted = true;
+    video.play().catch(() => {});
+
+    const handlePageExit = () => {
+      isClosingRef.current = true;
+      stopAndCleanupVideo();
+    };
+
+    window.addEventListener('pagehide', handlePageExit);
+    window.addEventListener('beforeunload', handlePageExit);
+
+    return () => {
+      window.removeEventListener('pagehide', handlePageExit);
+      window.removeEventListener('beforeunload', handlePageExit);
+      video.loop = false;
+      video.pause();
+      video.currentTime = 0;
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [currentVideoUrl, stopAndCleanupVideo]);
+
+  if (!room || (!room.videoUrl && !room.videoTree)) return null;
+
+  const handleVideoEnded = () => {
+    const video = videoRef.current;
+    if (video && !isClosingRef.current) {
+      video.currentTime = 0;
+      video.play().catch(() => {});
+    }
+  };
 
   const handleSwitchNode = (nodeKey) => {
     setActiveNodeKey(nodeKey);
-    if (videoRef.current) {
+    if (videoRef.current && !isClosingRef.current) {
+      videoRef.current.loop = true;
       videoRef.current.currentTime = 0;
       videoRef.current.play().catch(() => {});
     }
@@ -87,7 +143,7 @@ export default function VideoPlayerModal({ room, onClose }) {
       {!isPip && (
         <button
           type="button"
-          onClick={onClose}
+          onClick={handleClose}
           className="fixed top-3 right-3 sm:top-5 sm:right-5 z-[70] h-10 w-10 sm:h-12 sm:w-12 rounded-full bg-slate-900/95 hover:bg-rose-600 text-white shadow-2xl border border-white/20 flex items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer backdrop-blur-md"
           title="Exit Video (Esc)"
           aria-label="Exit Video"
@@ -99,7 +155,7 @@ export default function VideoPlayerModal({ room, onClose }) {
       {/* Modal Backdrop (Click backdrop to close) */}
       <div 
         onClick={(e) => {
-          if (e.target === e.currentTarget && !isPip) onClose();
+          if (e.target === e.currentTarget && !isPip) handleClose();
         }}
         className={`fixed z-50 transition-all duration-300 ${
           isPip
@@ -135,7 +191,7 @@ export default function VideoPlayerModal({ room, onClose }) {
               </button>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-rose-600 text-white text-xs font-bold transition-all cursor-pointer border border-slate-700 hover:border-rose-500 shadow-sm"
                 title="Exit Video"
                 aria-label="Exit Video"
@@ -204,12 +260,13 @@ export default function VideoPlayerModal({ room, onClose }) {
               src={currentVideoUrl}
               controls
               autoPlay
+              loop
               muted
-              defaultMuted
               playsInline
               webkit-playsinline="true"
               x5-playsinline="true"
               preload="auto"
+              onEnded={handleVideoEnded}
               className="w-full h-auto object-contain mx-auto block bg-black"
               style={{
                 maxHeight: isPip ? '240px' : 'min(62vh, 580px)',
@@ -225,48 +282,6 @@ export default function VideoPlayerModal({ room, onClose }) {
                 <VolumeX className="w-3.5 h-3.5 text-amber-400" />
                 <span>Muted Walkthrough</span>
               </span>
-            </div>
-
-            {/* In-Video Tree Quick Branch Navigators */}
-            <div className="absolute bottom-12 sm:bottom-14 left-3 right-3 sm:left-4 sm:right-4 flex items-center justify-between pointer-events-none z-20">
-              {activeNodeKey === 'root' ? (
-                <>
-                  {videoTree.left?.url ? (
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchNode('left')}
-                      className="pointer-events-auto flex items-center gap-1.5 bg-black/80 hover:bg-amber-600 text-white text-[11px] sm:text-xs font-bold py-1.5 px-3 rounded-full backdrop-blur-md border border-white/20 transition-all shadow-lg cursor-pointer"
-                    >
-                      <ArrowLeft className="w-3 h-3" />
-                      <span>View Kitchen (Left)</span>
-                    </button>
-                  ) : <span />}
-
-                  {videoTree.right?.url && (
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchNode('right')}
-                      className="pointer-events-auto flex items-center gap-1.5 bg-black/80 hover:bg-teal-600 text-white text-[11px] sm:text-xs font-bold py-1.5 px-3 rounded-full backdrop-blur-md border border-white/20 transition-all shadow-lg cursor-pointer"
-                    >
-                      <span>View Washing Room (Right)</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  )}
-                </>
-              ) : (
-                <div className="w-full flex justify-center pointer-events-auto">
-                  {videoTree.root?.url && (
-                    <button
-                      type="button"
-                      onClick={() => handleSwitchNode('root')}
-                      className="flex items-center gap-1.5 bg-black/80 hover:bg-blue-600 text-white text-[11px] sm:text-xs font-bold py-1.5 px-3.5 rounded-full backdrop-blur-md border border-white/20 transition-all shadow-lg cursor-pointer"
-                    >
-                      <Bed className="w-3 h-3 text-blue-400" />
-                      <span>Return to Sleeping Room (Root)</span>
-                    </button>
-                  )}
-                </div>
-              )}
             </div>
           </div>
 
@@ -314,7 +329,7 @@ export default function VideoPlayerModal({ room, onClose }) {
                   </a>
                   <button
                     type="button"
-                    onClick={onClose}
+                    onClick={handleClose}
                     className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold px-3.5 py-2.5 rounded-xl border border-slate-700 transition-all cursor-pointer"
                     title="Close Video Tour"
                   >
