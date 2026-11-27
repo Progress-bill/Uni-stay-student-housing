@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { 
   X, 
   Maximize2, 
@@ -11,25 +11,38 @@ import {
   UtensilsCrossed,
   Bath,
   GitFork,
-  VolumeX
+  VolumeX,
+  Loader2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+
+const NODE_META = {
+  root: { label: 'Sleeping Room', barColor: 'bg-blue-500' },
+  left: { label: 'Kitchen', barColor: 'bg-amber-500' },
+  right: { label: 'Washing Room', barColor: 'bg-teal-500' }
+};
 
 export default function VideoPlayerModal({ room, onClose }) {
   const { isAdmin, isAgent, user } = useAuth();
   const [isPip, setIsPip] = useState(false);
-  const videoRef = useRef(null);
+  const videoRefs = useRef({});
+  const warmedKeysRef = useRef(new Set());
   const isClosingRef = useRef(false);
 
   // Derive tree structure (with backward compatibility)
-  const videoTree = room?.videoTree || {
-    root: room?.videoUrl ? { id: 'sleeping_room', title: 'Sleeping Room', role: 'root', url: room.videoUrl } : null,
-    left: null,
-    right: null
-  };
+  const videoTree = useMemo(() => {
+    return room?.videoTree || {
+      root: room?.videoUrl ? { id: 'sleeping_room', title: 'Sleeping Room', role: 'root', url: room.videoUrl } : null,
+      left: null,
+      right: null
+    };
+  }, [room]);
 
   // Ordered sequence of available tour videos to play continuously as one connected tour
-  const playlistKeys = ['root', 'left', 'right'].filter((key) => Boolean(videoTree[key]?.url));
+  const playlistKeys = useMemo(() => {
+    return ['root', 'left', 'right'].filter((key) => Boolean(videoTree[key]?.url));
+  }, [videoTree]);
+
   const isSingleVideo = playlistKeys.length <= 1;
 
   const [activeNodeKey, setActiveNodeKey] = useState(() => {
@@ -39,24 +52,98 @@ export default function VideoPlayerModal({ room, onClose }) {
     return 'root';
   });
 
-  const activeNode = videoTree[activeNodeKey] || videoTree.root || { title: 'Sleeping Room', url: room?.videoUrl };
-  const currentVideoUrl = activeNode?.url || room?.videoUrl;
+  // Track which clips are promoted to full pre-buffering (active first, then upcoming clips like YouTube)
+  const [preloadKeys, setPreloadKeys] = useState(() => {
+    const initial = videoTree.root?.url
+      ? 'root'
+      : videoTree.left?.url
+      ? 'left'
+      : videoTree.right?.url
+      ? 'right'
+      : 'root';
+    return [initial];
+  });
 
-  const stopAndCleanupVideo = useCallback(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    video.loop = false;
-    video.pause();
-    video.currentTime = 0;
-    video.removeAttribute('src');
-    video.load();
+  const [bufferProgress, setBufferProgress] = useState({});
+  const [playProgress, setPlayProgress] = useState(0);
+  const [isBuffering, setIsBuffering] = useState(false);
+
+  const activeNode = videoTree[activeNodeKey] || videoTree.root || { title: 'Sleeping Room', url: room?.videoUrl };
+
+  const getNextKey = useCallback((fromKey) => {
+    if (playlistKeys.length <= 1) return fromKey;
+    const idx = playlistKeys.indexOf(fromKey);
+    return playlistKeys[idx >= 0 ? (idx + 1) % playlistKeys.length : 0];
+  }, [playlistKeys]);
+
+  // Promote a video clip to eager pre-buffering (fetches & buffers upcoming seconds in background)
+  const warmUpClip = useCallback((key) => {
+    if (!key || !videoTree[key]?.url || isClosingRef.current) return;
+
+    setPreloadKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+
+    const vid = videoRefs.current[key];
+    if (vid && !warmedKeysRef.current.has(key)) {
+      warmedKeysRef.current.add(key);
+      if (vid.getAttribute('src') !== videoTree[key].url) {
+        vid.setAttribute('src', videoTree[key].url);
+      }
+      vid.preload = 'auto';
+      // Only trigger load() if the browser hasn't already buffered future frames
+      if (vid.readyState < 3) {
+        try {
+          vid.load();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }, [videoTree]);
+
+  // Read browser buffered ranges for YouTube-style buffer bar & readiness tracking
+  const updateClipBuffer = useCallback((key, videoEl) => {
+    if (!videoEl || !videoEl.duration || !isFinite(videoEl.duration)) return;
+    const { buffered, duration, currentTime } = videoEl;
+    if (!buffered || buffered.length === 0) return;
+
+    // Prefer the buffered range covering currentTime (or the furthest range for pre-buffered upcoming clips)
+    let bufferedEnd = 0;
+    for (let i = 0; i < buffered.length; i++) {
+      const start = buffered.start(i);
+      const end = buffered.end(i);
+      if (start <= currentTime + 0.5 && end > bufferedEnd) {
+        bufferedEnd = end;
+      }
+    }
+    if (bufferedEnd === 0) {
+      bufferedEnd = buffered.end(buffered.length - 1);
+    }
+
+    const pct = Math.min(100, Math.max(0, Math.round((bufferedEnd / duration) * 100)));
+    setBufferProgress((prev) => (prev[key] === pct ? prev : { ...prev, [key]: pct }));
+  }, []);
+
+  const stopAndCleanupAllVideos = useCallback(() => {
+    Object.values(videoRefs.current).forEach((video) => {
+      if (!video) return;
+      video.loop = false;
+      video.pause();
+      video.currentTime = 0;
+      video.removeAttribute('src');
+      try {
+        video.load();
+      } catch {
+        // ignore
+      }
+    });
+    warmedKeysRef.current.clear();
   }, []);
 
   const handleClose = useCallback(() => {
     isClosingRef.current = true;
-    stopAndCleanupVideo();
+    stopAndCleanupAllVideos();
     onClose();
-  }, [onClose, stopAndCleanupVideo]);
+  }, [onClose, stopAndCleanupAllVideos]);
 
   // Close on Escape key press
   useEffect(() => {
@@ -69,24 +156,22 @@ export default function VideoPlayerModal({ room, onClose }) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleClose]);
 
-  // Auto-play active clip (looping directly only if there is 1 video; otherwise onEnded chains all videos)
-  // and stop/clean up on exit or navigation away
+  // Global unmount & page navigation cleanup (keeps buffers alive across clip switches, releases all on exit)
   useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !currentVideoUrl) return;
-
     isClosingRef.current = false;
-    if (video.getAttribute('src') !== currentVideoUrl) {
-      video.setAttribute('src', currentVideoUrl);
-      video.load();
-    }
-    video.loop = isSingleVideo;
-    video.muted = true;
-    video.play().catch(() => {});
+
+    // Restore src attributes if needed (e.g., React StrictMode remount)
+    playlistKeys.forEach((key) => {
+      const vid = videoRefs.current[key];
+      const url = videoTree[key]?.url;
+      if (vid && url && vid.getAttribute('src') !== url) {
+        vid.setAttribute('src', url);
+      }
+    });
 
     const handlePageExit = () => {
       isClosingRef.current = true;
-      stopAndCleanupVideo();
+      stopAndCleanupAllVideos();
     };
 
     window.addEventListener('pagehide', handlePageExit);
@@ -95,43 +180,192 @@ export default function VideoPlayerModal({ room, onClose }) {
     return () => {
       window.removeEventListener('pagehide', handlePageExit);
       window.removeEventListener('beforeunload', handlePageExit);
-      video.loop = false;
-      video.pause();
-      video.currentTime = 0;
-      video.removeAttribute('src');
-      video.load();
+      isClosingRef.current = true;
+      stopAndCleanupAllVideos();
     };
-  }, [activeNodeKey, currentVideoUrl, isSingleVideo, stopAndCleanupVideo]);
+  }, [playlistKeys, videoTree, stopAndCleanupAllVideos]);
 
-  if (!room || (!room.videoUrl && !room.videoTree)) return null;
-
-  const handleVideoEnded = () => {
+  // Sync playback state whenever activeNodeKey changes (keeps inactive videos pre-buffered at frame 0)
+  useEffect(() => {
     if (isClosingRef.current) return;
 
+    playlistKeys.forEach((key) => {
+      const vid = videoRefs.current[key];
+      if (!vid) return;
+
+      if (key === activeNodeKey) {
+        const url = videoTree[key]?.url;
+        if (url && vid.getAttribute('src') !== url) {
+          vid.setAttribute('src', url);
+          vid.load();
+        }
+        vid.preload = 'auto';
+        vid.loop = isSingleVideo;
+        vid.muted = true;
+        warmedKeysRef.current.add(key);
+
+        if (vid.readyState < 3) {
+          setIsBuffering(true);
+        } else {
+          setIsBuffering(false);
+        }
+
+        if (vid.paused) {
+          vid.play().catch(() => {});
+        }
+        updateClipBuffer(key, vid);
+      } else {
+        vid.loop = false;
+        if (!vid.paused) {
+          vid.pause();
+        }
+        if (vid.currentTime !== 0) {
+          try {
+            vid.currentTime = 0;
+          } catch {
+            // ignore before metadata loads
+          }
+        }
+      }
+    });
+  }, [activeNodeKey, playlistKeys, videoTree, isSingleVideo, updateClipBuffer]);
+
+  const handleVideoEnded = useCallback((endedKey) => {
+    if (isClosingRef.current || endedKey !== activeNodeKey) return;
+
     if (playlistKeys.length > 1) {
-      const currentIdx = playlistKeys.indexOf(activeNodeKey);
-      const nextIdx = currentIdx >= 0 ? (currentIdx + 1) % playlistKeys.length : 0;
-      setActiveNodeKey(playlistKeys[nextIdx]);
+      const nextKey = getNextKey(endedKey);
+      const nextVideo = videoRefs.current[nextKey];
+      const endedVideo = videoRefs.current[endedKey];
+
+      // Start the pre-buffered next clip synchronously inside onEnded for a zero-flash handoff
+      if (nextVideo) {
+        nextVideo.muted = true;
+        nextVideo.currentTime = 0;
+        if (nextVideo.readyState < 3) {
+          setIsBuffering(true);
+        } else {
+          setIsBuffering(false);
+        }
+        nextVideo.play().catch(() => {});
+      }
+
+      if (endedVideo) {
+        endedVideo.pause();
+      }
+
+      setPlayProgress(0);
+      setActiveNodeKey(nextKey);
+
+      // Immediately pre-buffer the clip AFTER nextKey
+      const afterNextKey = getNextKey(nextKey);
+      if (afterNextKey && afterNextKey !== nextKey) {
+        warmUpClip(afterNextKey);
+      }
       return;
     }
 
-    const video = videoRef.current;
+    // Single-video fallback
+    const video = videoRefs.current[endedKey];
     if (video) {
       video.currentTime = 0;
       video.play().catch(() => {});
     }
-  };
+  }, [activeNodeKey, playlistKeys, getNextKey, warmUpClip]);
 
-  const handleSwitchNode = (nodeKey) => {
+  const handleSwitchNode = useCallback((nodeKey) => {
+    if (isClosingRef.current || !videoTree[nodeKey]?.url) return;
+
+    const targetVideo = videoRefs.current[nodeKey];
     if (nodeKey === activeNodeKey) {
-      if (videoRef.current && !isClosingRef.current) {
-        videoRef.current.currentTime = 0;
-        videoRef.current.play().catch(() => {});
+      if (targetVideo) {
+        targetVideo.currentTime = 0;
+        targetVideo.play().catch(() => {});
+        setPlayProgress(0);
       }
       return;
     }
+
+    const prevVideo = videoRefs.current[activeNodeKey];
+    if (targetVideo) {
+      targetVideo.preload = 'auto';
+      targetVideo.muted = true;
+      targetVideo.currentTime = 0;
+      if (targetVideo.readyState < 3) {
+        setIsBuffering(true);
+      } else {
+        setIsBuffering(false);
+      }
+      targetVideo.play().catch(() => {});
+    }
+
+    if (prevVideo) {
+      prevVideo.pause();
+    }
+
+    setPlayProgress(0);
     setActiveNodeKey(nodeKey);
-  };
+
+    // Pre-buffer the new upcoming clip right away
+    const upcomingKey = getNextKey(nodeKey);
+    if (upcomingKey && upcomingKey !== nodeKey) {
+      warmUpClip(upcomingKey);
+    }
+  }, [activeNodeKey, videoTree, getNextKey, warmUpClip]);
+
+  const handleTimeUpdate = useCallback((key, e) => {
+    const video = e.currentTarget;
+    if (key !== activeNodeKey || !video.duration || !isFinite(video.duration)) return;
+
+    const pct = Math.min(100, Math.max(0, (video.currentTime / video.duration) * 100));
+    setPlayProgress(pct);
+    updateClipBuffer(key, video);
+
+    // YouTube-style ahead-of-time buffering:
+    // As soon as current clip is playing, warm up the next clip; as it nears the end, warm up all clips
+    if (playlistKeys.length > 1) {
+      const nextKey = getNextKey(key);
+      if (video.currentTime > 0.25 && nextKey && nextKey !== key) {
+        warmUpClip(nextKey);
+      }
+      const remaining = video.duration - video.currentTime;
+      if (remaining <= 5 || pct >= 35) {
+        playlistKeys.forEach((k) => {
+          if (k !== key) warmUpClip(k);
+        });
+      }
+    }
+  }, [activeNodeKey, playlistKeys, getNextKey, warmUpClip, updateClipBuffer]);
+
+  const handleClipCanPlay = useCallback((key, e) => {
+    updateClipBuffer(key, e.currentTarget);
+    if (key === activeNodeKey) {
+      setIsBuffering(false);
+      // Current clip is buffered and ready -> start buffering the next clip in background immediately
+      if (playlistKeys.length > 1) {
+        const nextKey = getNextKey(key);
+        if (nextKey && nextKey !== key) {
+          warmUpClip(nextKey);
+        }
+      }
+    } else if (playlistKeys.length > 2) {
+      // Once the next clip is buffered, also warm up the 3rd clip so the full 3-video loop stays instant
+      const remainingKey = playlistKeys.find((k) => k !== activeNodeKey && k !== key);
+      if (remainingKey) {
+        warmUpClip(remainingKey);
+      }
+    }
+  }, [activeNodeKey, playlistKeys, getNextKey, warmUpClip, updateClipBuffer]);
+
+  if (!room || (!room.videoUrl && !room.videoTree)) return null;
+
+  const activePlaylistIdx = playlistKeys.indexOf(activeNodeKey);
+  const nextNodeKey = playlistKeys.length > 1 ? getNextKey(activeNodeKey) : null;
+  const nextBufferPct = nextNodeKey ? (bufferProgress[nextNodeKey] || 0) : 0;
+  const isNextReady = Boolean(
+    nextNodeKey &&
+    (nextBufferPct >= 10 || (videoRefs.current[nextNodeKey]?.readyState ?? 0) >= 3)
+  );
 
   const formatPrice = (amt) => {
     return new Intl.NumberFormat('en-IN', {
@@ -268,29 +502,71 @@ export default function VideoPlayerModal({ room, onClose }) {
             </div>
           </div>
 
-          {/* 3. Cross-Browser Responsive Video Container (Zero Cropping on any device) */}
-          <div className="relative w-full bg-black flex items-center justify-center overflow-hidden">
-            <video
-              ref={videoRef}
-              key={`${activeNodeKey}-${currentVideoUrl}`}
-              src={currentVideoUrl}
-              controls
-              autoPlay
-              loop={isSingleVideo}
-              muted
-              playsInline
-              webkit-playsinline="true"
-              x5-playsinline="true"
-              preload="auto"
-              onEnded={handleVideoEnded}
-              className="w-full h-auto object-contain mx-auto block bg-black"
-              style={{
-                maxHeight: isPip ? '240px' : 'min(62vh, 580px)',
-                minHeight: isPip ? '180px' : '240px'
-              }}
-            >
-              Your browser does not support the video tag.
-            </video>
+          {/* 3. Cross-Browser Responsive Stacked Video Deck (Pre-Buffered & Seamless Switching) */}
+          <div
+            className="relative w-full bg-black flex items-center justify-center overflow-hidden"
+            style={{
+              height: isPip ? '220px' : 'min(62vh, 540px)'
+            }}
+          >
+            {playlistKeys.map((key) => {
+              const clipUrl = videoTree[key]?.url;
+              if (!clipUrl) return null;
+              const isActive = key === activeNodeKey;
+              const shouldAutoPreload = isActive || preloadKeys.includes(key);
+
+              return (
+                <video
+                  key={key}
+                  ref={(el) => {
+                    if (el) {
+                      videoRefs.current[key] = el;
+                    } else {
+                      delete videoRefs.current[key];
+                    }
+                  }}
+                  src={clipUrl}
+                  controls={isActive}
+                  autoPlay={isActive}
+                  loop={isSingleVideo && isActive}
+                  muted
+                  playsInline
+                  webkit-playsinline="true"
+                  x5-playsinline="true"
+                  preload={shouldAutoPreload ? 'auto' : 'metadata'}
+                  tabIndex={isActive ? 0 : -1}
+                  aria-hidden={!isActive}
+                  onEnded={() => handleVideoEnded(key)}
+                  onTimeUpdate={(e) => handleTimeUpdate(key, e)}
+                  onProgress={(e) => updateClipBuffer(key, e.currentTarget)}
+                  onLoadedData={(e) => updateClipBuffer(key, e.currentTarget)}
+                  onCanPlay={(e) => handleClipCanPlay(key, e)}
+                  onCanPlayThrough={(e) => handleClipCanPlay(key, e)}
+                  onPlaying={() => {
+                    if (key === activeNodeKey) setIsBuffering(false);
+                  }}
+                  onWaiting={() => {
+                    if (key === activeNodeKey) setIsBuffering(true);
+                  }}
+                  className={`absolute inset-0 w-full h-full object-contain bg-black ${
+                    isActive
+                      ? 'opacity-100 z-10'
+                      : 'opacity-0 z-0 pointer-events-none'
+                  }`}
+                >
+                  Your browser does not support the video tag.
+                </video>
+              );
+            })}
+
+            {/* Subtle Buffering Indicator (only shown when network stalls on active clip) */}
+            {isBuffering && (
+              <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
+                <div className="h-11 w-11 rounded-full bg-black/70 backdrop-blur-md border border-white/15 flex items-center justify-center shadow-xl">
+                  <Loader2 className="w-5 h-5 text-white animate-spin" />
+                </div>
+              </div>
+            )}
 
             {/* Muted Tour Badge Indicator */}
             <div className="absolute top-3 left-3 z-20 pointer-events-none">
@@ -300,6 +576,63 @@ export default function VideoPlayerModal({ room, onClose }) {
               </span>
             </div>
           </div>
+
+          {/* YouTube-Style Continuous Tour Progress & Pre-Buffer Strip (Non-Blocking, Outside Video) */}
+          {playlistKeys.length > 1 && (
+            <div className="bg-slate-950 border-t border-slate-800/80 px-3 py-2 shrink-0">
+              <div className="flex items-center gap-1.5">
+                {playlistKeys.map((key, idx) => {
+                  const meta = NODE_META[key] || { label: key, barColor: 'bg-blue-500' };
+                  const isCurrent = key === activeNodeKey;
+                  const isCompleted = activePlaylistIdx > idx;
+                  const bufferedPct = bufferProgress[key] || 0;
+                  const playedPct = isCurrent ? playProgress : isCompleted ? 100 : 0;
+
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => handleSwitchNode(key)}
+                      title={`${meta.label} — Buffered ${bufferedPct}%`}
+                      className="flex-1 group text-left cursor-pointer focus:outline-none"
+                    >
+                      <div className="relative h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                        {/* Buffered track (YouTube-style grey ahead-of-time buffer) */}
+                        <div
+                          className="absolute inset-y-0 left-0 bg-slate-500/75 transition-all duration-300"
+                          style={{ width: `${bufferedPct}%` }}
+                        />
+                        {/* Active / Played track */}
+                        <div
+                          className={`absolute inset-y-0 left-0 ${meta.barColor} transition-all duration-150`}
+                          style={{ width: `${playedPct}%` }}
+                        />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              {!isPip && nextNodeKey && (
+                <div className="flex items-center justify-between text-[10px] text-slate-400 mt-1 px-0.5">
+                  <span className="font-semibold text-slate-300">
+                    Playing {activePlaylistIdx + 1}/{playlistKeys.length}: {NODE_META[activeNodeKey]?.label || activeNode?.title}
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span>Up next: <strong className="text-slate-200">{NODE_META[nextNodeKey]?.label}</strong></span>
+                    <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
+                      isNextReady
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-slate-800 text-slate-400 border border-slate-700'
+                    }`}>
+                      {isNextReady
+                        ? (nextBufferPct > 0 ? `Buffered ${nextBufferPct}%` : 'Ready')
+                        : 'Buffering…'}
+                    </span>
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Video Details Bar */}
           {!isPip && (
