@@ -13,8 +13,6 @@ import {
 } from 'lucide-react';
 
 export default function FilterBar({
-  selectedBudget,
-  setSelectedBudget,
   statusFilter,
   setStatusFilter,
   canManageStatusFilter = false,
@@ -28,12 +26,6 @@ export default function FilterBar({
   onResetFilters,
   activeFilterCount
 }) {
-  const budgetTiers = [
-    { id: 'all', label: 'All Budgets', sub: 'Show all' },
-    { id: 'standard', label: 'Standard PG', sub: '≤ ₹8k' },
-    { id: 'premium', label: 'Comfort / AC', sub: '> ₹8k' }
-  ];
-
   const handleCheckboxChange = (key) => {
     setFilters(prev => ({
       ...prev,
@@ -45,82 +37,61 @@ export default function FilterBar({
     <div className="bg-white border-b border-slate-200/80 shadow-xs">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 space-y-2.5">
         
-        {/* Row 1: Budget Grouping Tiers & Availability Filter (Cleanly separated on mobile) */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-          
-          {/* Budget Pills Row */}
-          <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto py-0.5 scrollbar-none max-w-full">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-0.5 flex items-center gap-0.5 shrink-0">
-              <IndianRupee className="w-3 h-3" /> Budget:
-            </span>
-            {budgetTiers.map((tier) => {
-              const isActive = selectedBudget === tier.id;
-              return (
+        {/* Row 1: Availability Filter (Agents & Admins only) & Reset Button */}
+        {(canManageStatusFilter || activeFilterCount > 0) && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+            
+            {/* Availability Status Filter Switcher (Exclusive to Signed-In Agents & Admins) */}
+            {canManageStatusFilter && (
+              <div className="grid grid-cols-3 md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-full md:w-auto">
                 <button
-                  key={tier.id}
-                  onClick={() => setSelectedBudget(tier.id)}
-                  className={`px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
-                    isActive
-                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/30 ring-2 ring-blue-600/20'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                  onClick={() => setStatusFilter('all')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center truncate ${
+                    statusFilter === 'all'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-500 hover:text-slate-900'
                   }`}
                 >
-                  {tier.label} <span className="opacity-75 font-normal text-[10px] sm:text-[11px]">({tier.sub})</span>
+                  All Rooms
                 </button>
-              );
-            })}
+                <button
+                  onClick={() => setStatusFilter('available')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 truncate ${
+                    statusFilter === 'available'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-emerald-700 hover:bg-emerald-50'
+                  }`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
+                  <span className="truncate">Available</span>
+                </button>
+                <button
+                  onClick={() => setStatusFilter('occupied')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 truncate ${
+                    statusFilter === 'occupied'
+                      ? 'bg-rose-600 text-white shadow-xs'
+                      : 'text-rose-700 hover:bg-rose-50'
+                  }`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
+                  <span className="truncate">Booked</span>
+                </button>
+              </div>
+            )}
+
+            {/* Reset button */}
+            {activeFilterCount > 0 && (
+              <button
+                onClick={onResetFilters}
+                className="inline-flex items-center justify-center gap-1 text-xs font-medium text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-full transition-colors cursor-pointer sm:ml-auto w-full sm:w-auto"
+              >
+                <RotateCcw className="w-3 h-3 shrink-0" />
+                <span>Reset Filters ({activeFilterCount})</span>
+              </button>
+            )}
+
           </div>
-
-          {/* Availability Status Filter Switcher (Exclusive to Signed-In Agents & Admins) */}
-          {canManageStatusFilter && (
-            <div className="grid grid-cols-3 md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl w-full md:w-auto">
-              <button
-                onClick={() => setStatusFilter('all')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center truncate ${
-                  statusFilter === 'all'
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                All Rooms
-              </button>
-              <button
-                onClick={() => setStatusFilter('available')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 truncate ${
-                  statusFilter === 'available'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-emerald-700 hover:bg-emerald-50'
-                }`}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
-                <span className="truncate">Available</span>
-              </button>
-              <button
-                onClick={() => setStatusFilter('occupied')}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 truncate ${
-                  statusFilter === 'occupied'
-                    ? 'bg-rose-600 text-white shadow-xs'
-                    : 'text-rose-700 hover:bg-rose-50'
-                }`}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
-                <span className="truncate">Booked</span>
-              </button>
-            </div>
-          )}
-
-          {/* Reset button */}
-          {activeFilterCount > 0 && (
-            <button
-              onClick={onResetFilters}
-              className="inline-flex items-center justify-center gap-1 text-xs font-medium text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-full transition-colors cursor-pointer md:ml-auto w-full sm:w-auto"
-            >
-              <RotateCcw className="w-3 h-3 shrink-0" />
-              <span>Reset Filters ({activeFilterCount})</span>
-            </button>
-          )}
-
-        </div>
+        )}
 
         {/* Row 2: Organized 2x2 Amenity Pills Container (Mobile) + Price Sort/Search Row */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
