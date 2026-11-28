@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
-  Building2,
   PlusCircle, 
   Search, 
   ShieldCheck, 
@@ -52,13 +51,17 @@ export default function Navbar({
         {/* Single-Row Flex Header (Fits 360px-390px cleanly with zero text truncation) */}
         <div className="md:h-20 flex items-center justify-between gap-2 md:gap-4 w-full">
           
-          {/* LEFT SIDE — Crisp Building Emblem Badge + Full "Off-Campus" Title */}
+          {/* LEFT SIDE — Optimized High-Visibility Circular Logo + Full "Off-Campus" Title */}
           <div className="group flex items-center gap-[10px] sm:gap-3 shrink-0">
-            <div
-              className="w-[38px] h-[38px] sm:w-11 sm:h-11 rounded-[10px] sm:rounded-2xl bg-gradient-to-br from-blue-600 via-blue-700 to-indigo-700 text-white shadow-md shadow-blue-600/25 flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105"
-              aria-hidden="true"
-            >
-              <Building2 className="w-5 h-5 sm:w-6 sm:h-6 stroke-[2.2]" />
+            <div className="w-11 h-11 sm:w-12 sm:h-12 md:w-14 md:h-14 rounded-full shrink-0 overflow-hidden shadow-md shadow-blue-900/15 ring-1 ring-slate-200/80 transition-transform duration-200 group-hover:scale-105 bg-white">
+              <img
+                src="/off-campus-logo.png"
+                alt="Off-Campus Logo"
+                width={56}
+                height={56}
+                decoding="async"
+                className="w-full h-full object-cover"
+              />
             </div>
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
