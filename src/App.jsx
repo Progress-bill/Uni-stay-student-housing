@@ -11,6 +11,7 @@ import BecomeAgentModal from './components/BecomeAgentModal';
 import AdminPanelModal from './components/AdminPanelModal';
 import DeleteRequestModal from './components/DeleteRequestModal';
 import EditRoomModal from './components/EditRoomModal';
+import InstallAppBanner from './components/InstallAppBanner';
 import { useAuth } from './context/AuthContext';
 import { 
   Home, 
@@ -743,6 +744,9 @@ export default function App() {
           else setIsAddModalOpen(true);
         }}
       />
+
+      {/* Cross-Platform PWA Install Prompt (Android, iOS Safari, Desktop) */}
+      <InstallAppBanner />
 
       {/* Add Room Tour Modal (Agent / Admin Upload) */}
       <AddRoomModal
