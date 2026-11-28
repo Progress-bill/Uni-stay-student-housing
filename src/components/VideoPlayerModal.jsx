@@ -13,7 +13,6 @@ import {
   UtensilsCrossed,
   Bath,
   GitFork,
-  VolumeX,
   Loader2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -432,11 +431,6 @@ export default function VideoPlayerModal({ room, onClose }) {
   if (!room || playlist.length === 0) return null;
 
   const nextClip = nextIndex !== null ? playlist[nextIndex] : null;
-  const nextBufferPct = nextIndex !== null ? (bufferProgress[nextIndex] || 0) : 0;
-  const isNextReady = Boolean(
-    nextIndex !== null &&
-    (nextBufferPct >= 10 || (videoRefs.current[nextIndex]?.readyState ?? 0) >= 3)
-  );
 
   const formatPrice = (amt) => {
     return new Intl.NumberFormat('en-IN', {
@@ -460,16 +454,16 @@ export default function VideoPlayerModal({ room, onClose }) {
 
   return (
     <>
-      {/* 1. Ultra-Visible Screen Exit Button (Pinned Top-Right on tablet/desktop backdrop, safe-area aware) */}
+      {/* 1. Compact Screen Exit Button (Pinned Top-Right on tablet/desktop backdrop, safe-area aware) */}
       {!isPip && !isFullscreen && (
         <button
           type="button"
           onClick={handleClose}
-          className="hidden sm:flex fixed top-[calc(1rem+env(safe-area-inset-top))] right-[calc(1rem+env(safe-area-inset-right))] z-[70] min-h-[44px] min-w-[44px] h-12 w-12 rounded-full bg-slate-900/95 hover:bg-rose-600 text-white shadow-2xl border border-white/20 items-center justify-center transition-all hover:scale-110 active:scale-95 cursor-pointer backdrop-blur-md"
+          className="hidden sm:flex fixed top-[calc(1rem+env(safe-area-inset-top))] right-[calc(1rem+env(safe-area-inset-right))] z-[70] h-9 w-9 rounded-full bg-slate-900/95 hover:bg-rose-600 text-white shadow-xl border border-white/20 items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-md"
           title="Exit Video (Esc)"
           aria-label="Exit Video"
         >
-          <X className="w-6 h-6" />
+          <X className="w-4 h-4" />
         </button>
       )}
 
@@ -480,15 +474,15 @@ export default function VideoPlayerModal({ room, onClose }) {
         }}
         className={`fixed z-50 transition-all duration-300 ${
           isPip
-            ? 'bottom-[calc(1rem+env(safe-area-inset-bottom))] right-3 left-3 sm:left-auto sm:right-6 sm:w-96 max-w-[calc(100vw-1.5rem)] shadow-2xl rounded-2xl overflow-hidden border border-slate-700/50'
-            : 'inset-0 h-[100dvh] min-h-[100dvh] bg-black/95 backdrop-blur-md flex items-center justify-center sm:p-4 md:p-6 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] overflow-y-auto'
+            ? 'bottom-[calc(1rem+env(safe-area-inset-bottom))] right-3 left-3 sm:left-auto sm:right-6 sm:w-80 max-w-[calc(100vw-1.5rem)] shadow-2xl rounded-2xl overflow-hidden border border-slate-700/50'
+            : 'inset-0 h-[100dvh] min-h-[100dvh] bg-black/90 backdrop-blur-md flex items-center justify-center sm:p-4 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] overflow-y-auto'
         }`}
       >
         <div 
           className={`bg-slate-950 text-white overflow-hidden shadow-2xl flex flex-col border-slate-800 ${
             isPip
               ? 'w-full rounded-2xl border'
-              : 'w-full h-full sm:h-auto max-w-4xl sm:max-h-[94dvh] sm:my-auto sm:rounded-3xl sm:border overflow-y-auto'
+              : 'w-full h-full sm:h-auto max-w-2xl sm:max-h-[90dvh] sm:my-auto sm:rounded-2xl sm:border overflow-y-auto'
           }`}
         >
           {/* Outer Room Tour Stage Container (Container-Level Fullscreen Target — NEVER individual <video>) */}
@@ -502,72 +496,69 @@ export default function VideoPlayerModal({ room, onClose }) {
                 : 'w-full flex-1 sm:flex-none'
             }`}
           >
-            {/* 2. Video Header Bar (Sticky Top, safe-area padded & 44px touch targets) */}
-            <div className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 sm:py-3 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <span className="h-2.5 w-2.5 rounded-full bg-red-500 animate-ping shrink-0" />
-                <span className="text-xs sm:text-sm font-bold truncate text-slate-100">
+            {/* 2. Compact Video Header Bar */}
+            <div className="sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 shrink-0">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <span className="h-2 w-2 rounded-full bg-red-500 animate-ping shrink-0" />
+                <span className="text-xs font-bold truncate text-slate-100">
                   {room.title}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-600/25 text-blue-300 border border-blue-500/30 shrink-0 max-w-[120px] sm:max-w-none truncate">
+                <span className="inline-flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-blue-600/25 text-blue-300 border border-blue-500/30 shrink-0 max-w-[110px] sm:max-w-none truncate">
                   <GitFork className="w-2.5 h-2.5 rotate-180 shrink-0" />
                   <span className="truncate">{activeClip?.title || 'Tour'}</span>
                 </span>
               </div>
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="flex items-center gap-1 shrink-0">
                 {/* Container-Level Fullscreen Toggle */}
                 <button
                   type="button"
                   onClick={toggleFullscreen}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer border border-slate-800 hover:border-slate-700"
+                  className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer border border-slate-800 hover:border-slate-700"
                   title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Room Tour'}
                   aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
                 >
-                  {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+                  {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
                 </button>
                 {!isFullscreen && (
                   <button
                     type="button"
                     onClick={() => setIsPip(!isPip)}
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer border border-transparent hover:border-slate-700"
+                    className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer border border-transparent hover:border-slate-700"
                     title={isPip ? 'Expand' : 'Picture-in-Picture Mini View'}
                     aria-label={isPip ? 'Expand video' : 'Minimize video'}
                   >
-                    {isPip ? <Maximize2 className="w-4 h-4" /> : <Minimize2 className="w-4 h-4" />}
+                    {isPip ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center gap-1.5 px-3 rounded-xl bg-slate-800 hover:bg-rose-600 active:scale-95 text-white text-xs font-bold transition-all cursor-pointer border border-slate-700 hover:border-rose-500 shadow-sm"
+                  className="h-8 flex items-center justify-center gap-1 px-2.5 rounded-lg bg-slate-800 hover:bg-rose-600 active:scale-95 text-white text-[11px] font-bold transition-all cursor-pointer border border-slate-700 hover:border-rose-500 shadow-sm"
                   title="Exit Video"
                   aria-label="Exit Video"
                 >
-                  <X className="w-4 h-4 shrink-0" />
-                  <span className="text-xs">Exit</span>
+                  <X className="w-3.5 h-3.5 shrink-0" />
+                  <span>Exit</span>
                 </button>
               </div>
             </div>
 
-            {/* Tree Navigation Selector Bar (44px touch targets, wraps cleanly on narrow mobile) */}
-            <div className="bg-slate-950/90 border-b border-slate-800/80 px-2.5 sm:px-3 py-2 shrink-0">
-              <div className="grid grid-cols-3 gap-1.5 w-full max-w-2xl mx-auto">
+            {/* Compact Tree Navigation Selector Bar */}
+            <div className="bg-slate-950/90 border-b border-slate-800/80 px-2 py-1.5 shrink-0">
+              <div className="grid grid-cols-3 gap-1.5 w-full max-w-xl mx-auto">
                 {/* Left Child: Kitchen */}
                 <button
                   type="button"
                   onClick={() => handleSelectNodeKey('left')}
                   disabled={!videoTree.left?.url}
-                  className={`min-h-[44px] flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-w-0 ${
+                  className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-w-0 ${
                     activeClip.key === 'left'
-                      ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30 ring-1 ring-amber-400'
+                      ? 'bg-amber-600 text-white shadow-sm shadow-amber-600/30 ring-1 ring-amber-400'
                       : 'bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white border border-slate-800'
                   }`}
                 >
-                  <UtensilsCrossed className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="truncate">
-                    <span className="sm:hidden">Kitchen</span>
-                    <span className="hidden sm:inline">Kitchen (Left)</span>
-                  </span>
+                  <UtensilsCrossed className="w-3 h-3 text-amber-400 shrink-0" />
+                  <span className="truncate">Kitchen</span>
                 </button>
 
                 {/* Root Node: Sleeping Room */}
@@ -575,16 +566,16 @@ export default function VideoPlayerModal({ room, onClose }) {
                   type="button"
                   onClick={() => handleSelectNodeKey('root')}
                   disabled={!videoTree.root?.url}
-                  className={`min-h-[44px] flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-black transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-w-0 ${
+                  className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-w-0 ${
                     activeClip.key === 'root'
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30 ring-1 ring-blue-400'
+                      ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30 ring-1 ring-blue-400'
                       : 'bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white border border-slate-800'
                   }`}
                 >
-                  <Bed className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                  <Bed className="w-3 h-3 text-blue-400 shrink-0" />
                   <span className="truncate">
                     <span className="sm:hidden">Bedroom</span>
-                    <span className="hidden sm:inline">Sleeping Room (Root)</span>
+                    <span className="hidden sm:inline">Sleeping Room</span>
                   </span>
                 </button>
 
@@ -593,16 +584,16 @@ export default function VideoPlayerModal({ room, onClose }) {
                   type="button"
                   onClick={() => handleSelectNodeKey('right')}
                   disabled={!videoTree.right?.url}
-                  className={`min-h-[44px] flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-w-0 ${
+                  className={`py-1.5 px-2 rounded-lg flex items-center justify-center gap-1 text-[10px] sm:text-[11px] font-bold transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed min-w-0 ${
                     activeClip.key === 'right'
-                      ? 'bg-teal-600 text-white shadow-md shadow-teal-600/30 ring-1 ring-teal-400'
+                      ? 'bg-teal-600 text-white shadow-sm shadow-teal-600/30 ring-1 ring-teal-400'
                       : 'bg-slate-900 text-slate-300 hover:bg-slate-800 hover:text-white border border-slate-800'
                   }`}
                 >
-                  <Bath className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                  <Bath className="w-3 h-3 text-teal-400 shrink-0" />
                   <span className="truncate">
                     <span className="sm:hidden">Washroom</span>
-                    <span className="hidden sm:inline">Washing Room (Right)</span>
+                    <span className="hidden sm:inline">Washing Room</span>
                   </span>
                 </button>
               </div>
@@ -614,8 +605,8 @@ export default function VideoPlayerModal({ room, onClose }) {
                 isFullscreen
                   ? 'flex-1 min-h-0'
                   : isPip
-                  ? 'h-[200px]'
-                  : 'flex-1 min-h-[240px] max-h-[54dvh] sm:flex-none sm:h-[min(58dvh,540px)]'
+                  ? 'h-[180px]'
+                  : 'flex-1 min-h-[200px] max-h-[48dvh] sm:flex-none sm:h-[min(50dvh,420px)]'
               }`}
             >
               {playlist.map((clip, index) => {
@@ -679,19 +670,11 @@ export default function VideoPlayerModal({ room, onClose }) {
                 </div>
               )}
 
-              {/* Muted Tour Badge Indicator */}
-              <div className="absolute top-3 left-3 z-20 pointer-events-none">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-black/70 backdrop-blur-md text-slate-200 border border-white/10 shadow-sm">
-                  <VolumeX className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Muted Walkthrough</span>
-                </span>
-              </div>
-
-              {/* Quick Container-Fullscreen Button (Top-Right of Video Stage, >=44px target) */}
+              {/* Quick Container-Fullscreen Button (Top-Right of Video Stage) */}
               <button
                 type="button"
                 onClick={toggleFullscreen}
-                className="absolute top-2.5 right-2.5 z-20 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full bg-black/65 hover:bg-black/90 text-white border border-white/15 backdrop-blur-md shadow-lg transition-all active:scale-95 cursor-pointer"
+                className="absolute top-2.5 right-2.5 z-20 h-9 w-9 flex items-center justify-center rounded-full bg-black/65 hover:bg-black/90 text-white border border-white/15 backdrop-blur-md shadow-lg transition-all active:scale-95 cursor-pointer"
                 title={isFullscreen ? 'Exit Fullscreen' : 'Expand Fullscreen'}
                 aria-label={isFullscreen ? 'Exit Fullscreen' : 'Expand Fullscreen'}
               >
@@ -699,9 +682,9 @@ export default function VideoPlayerModal({ room, onClose }) {
               </button>
             </div>
 
-            {/* Continuous Tour Progress & Pre-Buffer Strip (Inside fullscreen container so it stays visible seamlessly) */}
+            {/* Continuous Tour Progress Strip (Inside fullscreen container so it stays visible seamlessly) */}
             {playlist.length > 1 && (
-              <div className="bg-slate-950 border-t border-slate-800/80 px-3 py-1.5 shrink-0">
+              <div className="bg-slate-950 border-t border-slate-800/80 px-3 py-1 shrink-0">
                 <div className="flex items-center gap-1.5">
                   {playlist.map((clip, idx) => {
                     const isCurrent = idx === safeActiveIndex;
@@ -714,10 +697,10 @@ export default function VideoPlayerModal({ room, onClose }) {
                         key={clip.key}
                         type="button"
                         onClick={() => handleSelectIndex(idx)}
-                        title={`${clip.title} — Buffered ${bufferedPct}%`}
-                        className="flex-1 py-2 group text-left cursor-pointer focus:outline-none"
+                        title={clip.title}
+                        className="flex-1 py-1.5 group text-left cursor-pointer focus:outline-none"
                       >
-                        <div className="relative h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                        <div className="relative h-1 w-full rounded-full bg-slate-800 overflow-hidden">
                           {/* Buffered track */}
                           <div
                             className="absolute inset-y-0 left-0 bg-slate-500/75 transition-all duration-300"
@@ -734,21 +717,12 @@ export default function VideoPlayerModal({ room, onClose }) {
                   })}
                 </div>
                 {!isPip && nextClip && (
-                  <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400 pb-0.5 px-0.5">
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 pb-0.5 px-0.5">
                     <span className="font-semibold text-slate-300 truncate">
-                      Playing {safeActiveIndex + 1}/{playlist.length}: {activeClip.title}
+                      {safeActiveIndex + 1}/{playlist.length}: {activeClip.title}
                     </span>
-                    <span className="flex items-center gap-1.5 shrink-0">
-                      <span>Up next: <strong className="text-slate-200">{nextClip.title}</strong></span>
-                      <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${
-                        isNextReady
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                          : 'bg-slate-800 text-slate-400 border border-slate-700'
-                      }`}>
-                        {isNextReady
-                          ? (nextBufferPct > 0 ? `Buffered ${nextBufferPct}%` : 'Ready')
-                          : 'Buffering…'}
-                      </span>
+                    <span className="shrink-0">
+                      Next: <strong className="text-slate-200">{nextClip.title}</strong>
                     </span>
                   </div>
                 )}
@@ -756,55 +730,55 @@ export default function VideoPlayerModal({ room, onClose }) {
             )}
           </div>
 
-          {/* Video Details Bar (Safe-area bottom padded, mobile stacked CTAs) */}
+          {/* Compact Video Details Bar */}
           {!isPip && !isFullscreen && (
-            <div className="p-3.5 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-5 bg-slate-900 border-t border-slate-800 space-y-3 shrink-0">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-3 sm:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-4 bg-slate-900 border-t border-slate-800 space-y-2 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-baseline gap-2">
-                    <span className="text-xl sm:text-2xl font-black text-white">
+                  <div className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="text-lg sm:text-xl font-black text-white">
                       {formatPrice(room.rentAmount)}
                     </span>
-                    <span className="text-xs text-slate-400">/ month</span>
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-400 bg-amber-400/10 border border-amber-400/20 px-2 py-0.5 rounded-md">
+                    <span className="text-[11px] text-slate-400">/ mo</span>
+                    <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-400 bg-amber-400/10 border border-amber-400/20 px-1.5 py-0.5 rounded-md">
                       <Zap className="w-3 h-3 fill-amber-400 shrink-0" />
-                      ₹{room.electricityPerUnit} / unit
+                      ₹{room.electricityPerUnit}/u
                     </span>
                   </div>
 
                   {/* Location */}
                   {isAdmin ? (
-                    <p className="text-xs text-slate-400 mt-1 flex items-center gap-1 font-mono break-words">
-                      <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                    <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1 font-mono break-words">
+                      <MapPin className="w-3 h-3 text-blue-400 shrink-0" />
                       <span className="min-w-0 break-words">{room.address}</span>
                     </p>
                   ) : (
-                    <p className="text-xs text-slate-400 mt-1 flex items-center gap-1">
-                      <Building2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <p className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1">
+                      <Building2 className="w-3 h-3 text-emerald-400 shrink-0" />
                       <span>Verified Student Room Tour</span>
                     </p>
                   )}
                 </div>
 
-                {/* 4. Action Buttons: WhatsApp & Close (44px touch targets, responsive width) */}
-                <div className="flex flex-col xs:flex-row sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                {/* 4. Compact Action Buttons: Book WhatsApp & Close */}
+                <div className="flex items-center gap-1.5 shrink-0">
                   <a
                     href={getWhatsAppUrl()}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="min-h-[44px] inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg shadow-emerald-600/30 transition-all cursor-pointer text-center"
+                    className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm shadow-emerald-600/30 transition-all cursor-pointer whitespace-nowrap"
                     title={isAgent ? "Inquire room status with Admin for your client" : "Book Visit on WhatsApp (+91 9041543868)"}
                   >
-                    <MessageCircle className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{isAgent ? 'Inquire Status for Client' : 'Book Visit on WhatsApp'}</span>
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{isAgent ? 'Inquire Status' : 'Book Agent'}</span>
                   </a>
                   <button
                     type="button"
                     onClick={handleClose}
-                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-xs font-bold px-4 py-2.5 rounded-xl border border-slate-700 transition-all cursor-pointer"
+                    className="inline-flex items-center justify-center gap-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-700 transition-all cursor-pointer whitespace-nowrap"
                     title="Close Video Tour"
                   >
-                    <X className="w-4 h-4 shrink-0" />
+                    <X className="w-3.5 h-3.5 shrink-0" />
                     <span>Close</span>
                   </button>
                 </div>
