@@ -722,6 +722,40 @@ const requireAdmin = (req, res, next) => {
   });
 };
 
+// Optional auth resolver for role-based visibility (returns active admin/agent user or null)
+const resolveOptionalAuthUser = (req) => {
+  const token = extractToken(req);
+  if (!token) return null;
+
+  const users = readJsonFile(usersFilePath);
+  const user = users.find(u => u.sessionToken === token);
+  if (!user) return null;
+  if (user.status === 'removed') return null;
+
+  if (user.role === 'agent' && user.status === 'suspended') {
+    const until = user.suspendedUntil ? new Date(user.suspendedUntil) : null;
+    if (until && until > new Date()) {
+      return null;
+    }
+  }
+
+  return user;
+};
+
+// Helper: Determine whether a room is publicly available (not booked/occupied/reserved)
+const isRoomAvailable = (room) => {
+  if (!room) return false;
+  if (room.isBooked === true) return false;
+  const status = String(room.status || 'available').toLowerCase();
+  return status === 'available';
+};
+
+// Helper: Sanitize private fields for unauthenticated public responses
+const sanitizePublicListing = (room) => {
+  const { landlordPhone: _lp, landlordName: _ln, hasPendingDeleteRequest: _pd, ...publicRoom } = room;
+  return publicRoom;
+};
+
 // ==========================================
 // 1. AUTHENTICATION ENDPOINTS (Phone-First)
 // ==========================================
@@ -1328,15 +1362,58 @@ app.get('/api/listings', async (req, res) => {
     }
   }
 
+  const authUser = resolveOptionalAuthUser(req);
+  const canViewAllRooms = Boolean(authUser && (authUser.role === 'admin' || authUser.role === 'agent'));
+
   const deleteRequests = readJsonFile(deleteRequestsFilePath);
   const pendingListingIds = new Set(
     deleteRequests.filter(r => r.status === 'pending').map(r => r.listingId)
   );
-  const listingsWithStatus = listings.map(l => ({
-    ...l,
-    hasPendingDeleteRequest: pendingListingIds.has(l.id)
-  }));
-  res.json({ success: true, count: listingsWithStatus.length, data: listingsWithStatus });
+
+  // Role-based visibility:
+  // - Public/Guest visitors ONLY receive available rooms (booked/occupied/reserved hidden)
+  // - Authenticated Agents & Admins receive ALL rooms (available + booked)
+  const visibleListings = canViewAllRooms
+    ? listings.map(l => ({
+        ...l,
+        hasPendingDeleteRequest: pendingListingIds.has(l.id)
+      }))
+    : listings
+        .filter(isRoomAvailable)
+        .map(sanitizePublicListing);
+
+  res.json({ success: true, count: visibleListings.length, data: visibleListings });
+});
+
+// GET single listing by ID (prevents direct API access / leakage of booked rooms to public users)
+app.get('/api/listings/:id', (req, res) => {
+  const authUser = resolveOptionalAuthUser(req);
+  const canViewAllRooms = Boolean(authUser && (authUser.role === 'admin' || authUser.role === 'agent'));
+
+  const listings = readJsonFile(listingsFilePath);
+  const room = listings.find(l => l.id === req.params.id);
+
+  if (!room) {
+    return res.status(404).json({ success: false, message: 'Room listing not found' });
+  }
+
+  if (!canViewAllRooms && !isRoomAvailable(room)) {
+    return res.status(403).json({
+      success: false,
+      code: 'ROOM_UNAVAILABLE',
+      message: 'This room is currently booked and not publicly accessible.'
+    });
+  }
+
+  if (!canViewAllRooms) {
+    return res.json({ success: true, data: sanitizePublicListing(room) });
+  }
+
+  const deleteRequests = readJsonFile(deleteRequestsFilePath);
+  const hasPendingDeleteRequest = deleteRequests.some(
+    r => r.status === 'pending' && r.listingId === room.id
+  );
+  res.json({ success: true, data: { ...room, hasPendingDeleteRequest } });
 });
 
 // PATCH /api/listings/:id/status (Main Admin or Agent updates room status)

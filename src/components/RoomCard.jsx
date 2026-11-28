@@ -32,7 +32,8 @@ export default function RoomCard({
   isSelected 
 }) {
   const { user, isAdmin, isAgent } = useAuth();
-  const currentStatus = room.status || 'available';
+  const currentStatus = room.isBooked ? 'occupied' : (room.status || 'available');
+  const isAvailable = currentStatus === 'available';
 
   // Check if current user can manage this listing (Main Admin or owner Agent)
   const canManageListing = isAdmin || (isAgent && room.agentId === user?.id);
@@ -104,16 +105,16 @@ export default function RoomCard({
           
           {/* Availability Status Badge */}
           <span className={`px-2.5 py-1 rounded-full text-xs font-black uppercase tracking-wider backdrop-blur-md shadow-sm flex items-center gap-1.5 ${
-            currentStatus === 'available'
+            isAvailable
               ? 'bg-emerald-600/95 text-white'
-              : currentStatus === 'occupied'
-              ? 'bg-rose-600/95 text-white'
-              : 'bg-amber-600/95 text-white'
+              : currentStatus === 'reserved'
+              ? 'bg-amber-600/95 text-white'
+              : 'bg-rose-600/95 text-white'
           }`}>
             <span className={`h-2 w-2 rounded-full ${
-              currentStatus === 'available' ? 'bg-emerald-200 animate-pulse' : 'bg-white'
+              isAvailable ? 'bg-emerald-200 animate-pulse' : 'bg-white'
             }`} />
-            {currentStatus === 'available' ? 'Available' : currentStatus === 'occupied' ? 'Booked' : 'Reserved'}
+            {isAvailable ? 'Available' : currentStatus === 'reserved' ? 'Reserved' : 'Booked'}
           </span>
 
           {room.videoUrl && (
@@ -132,6 +133,13 @@ export default function RoomCard({
       <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
         <div>
           
+          {(isAdmin || isAgent) && !isAvailable && (
+            <div className="mb-2.5 px-2.5 py-1.5 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-1.5 text-[11px] font-bold text-rose-800">
+              <Lock className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+              <span>{currentStatus === 'reserved' ? 'Reserved' : 'Booked'} • Hidden from public visitors</span>
+            </div>
+          )}
+
           {room.hasPendingDeleteRequest && (
             <div className="mb-2.5 p-2 bg-amber-50 border border-amber-300 rounded-xl flex items-center gap-1.5 text-xs font-bold text-amber-900">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />

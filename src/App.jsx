@@ -129,9 +129,29 @@ export default function App() {
     }
   };
 
+  // Role-based visibility helpers:
+  // - Authenticated Agents & Admins see ALL rooms (available + booked)
+  // - Public / Guest visitors ONLY see rooms where status === 'available' and !room.isBooked
+  const canViewAllRooms = isAdmin || isAgent;
+  const isRoomAvailable = (room) => {
+    if (!room) return false;
+    if (room.isBooked === true) return false;
+    return String(room.status || 'available').toLowerCase() === 'available';
+  };
+
+  // Re-fetch listings whenever authentication role/session changes so backend applies role-based visibility
   useEffect(() => {
     fetchListings();
-  }, []);
+  }, [user?.id, user?.role]);
+
+  // If user logs out to guest mode, reset status filter and close any booked room modal/selection
+  useEffect(() => {
+    if (!canViewAllRooms) {
+      setStatusFilter('all');
+      setActiveVideoRoom(prev => (prev && !isRoomAvailable(prev) ? null : prev));
+      setSelectedRoom(prev => (prev && !isRoomAvailable(prev) ? null : prev));
+    }
+  }, [canViewAllRooms]);
 
   useEffect(() => {
     if (isAdmin) {
@@ -139,12 +159,18 @@ export default function App() {
     }
   }, [isAdmin, isAdminPanelOpen]);
 
+  // Client-side defense-in-depth visibility filter
+  const roleVisibleListings = useMemo(() => {
+    if (canViewAllRooms) return listings;
+    return listings.filter(isRoomAvailable);
+  }, [listings, canViewAllRooms]);
+
   // Compute minimum and maximum listing rent
   const { minListingRent, maxListingRent } = useMemo(() => {
-    if (!listings || listings.length === 0) {
+    if (!roleVisibleListings || roleVisibleListings.length === 0) {
       return { minListingRent: 0, maxListingRent: 0 };
     }
-    const validRents = listings
+    const validRents = roleVisibleListings
       .map(l => Number(l.rentAmount))
       .filter(r => !isNaN(r) && r > 0);
     if (validRents.length === 0) {
@@ -154,7 +180,7 @@ export default function App() {
       minListingRent: Math.min(...validRents),
       maxListingRent: Math.max(...validRents)
     };
-  }, [listings]);
+  }, [roleVisibleListings]);
 
   // Parse price search input (supports exact numbers, "k" suffix, ranges like 5000-8000)
   const parsedPriceRange = useMemo(() => {
@@ -206,7 +232,7 @@ export default function App() {
 
   // Dynamic boundary message calculation
   const boundaryMessage = useMemo(() => {
-    if (!parsedPriceRange || listings.length === 0 || maxListingRent === 0) return '';
+    if (!parsedPriceRange || roleVisibleListings.length === 0 || maxListingRent === 0) return '';
     if (parsedPriceRange.type === 'single') {
       if (parsedPriceRange.value > maxListingRent) {
         return 'max range of house is current listing shown';
@@ -223,13 +249,13 @@ export default function App() {
       }
     }
     return '';
-  }, [parsedPriceRange, minListingRent, maxListingRent, listings.length]);
+  }, [parsedPriceRange, minListingRent, maxListingRent, roleVisibleListings.length]);
 
   // Count active filters
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (selectedBudget !== 'all') count++;
-    if (statusFilter !== 'all') count++;
+    if (canViewAllRooms && statusFilter !== 'all') count++;
     if (filters.noLandlordOnly) count++;
     if (filters.electricityBackup) count++;
     if (filters.acRoom) count++;
@@ -237,7 +263,7 @@ export default function App() {
     if (searchQuery.trim()) count++;
     if (priceSearch.trim()) count++;
     return count;
-  }, [selectedBudget, statusFilter, filters, searchQuery, priceSearch]);
+  }, [selectedBudget, canViewAllRooms, statusFilter, filters, searchQuery, priceSearch]);
 
   // Reset filters
   const handleResetFilters = () => {
@@ -256,7 +282,7 @@ export default function App() {
 
   // Filtered and sorted listings
   const filteredListings = useMemo(() => {
-    const filtered = listings.filter(room => {
+    const filtered = roleVisibleListings.filter(room => {
       const roomRent = Number(room.rentAmount) || 0;
 
       // 1. Price Range Search filtering & boundary handling
@@ -281,13 +307,15 @@ export default function App() {
         if (roomRent <= 8000) return false;
       }
 
-      // 3. Status filter
-      const roomStatus = room.status || 'available';
-      if (statusFilter === 'available' && roomStatus !== 'available') {
-        return false;
-      }
-      if (statusFilter === 'occupied' && roomStatus !== 'occupied' && roomStatus !== 'reserved') {
-        return false;
+      // 3. Status filter (Exclusive to authenticated Agents & Admins)
+      if (canViewAllRooms) {
+        const available = isRoomAvailable(room);
+        if (statusFilter === 'available' && !available) {
+          return false;
+        }
+        if (statusFilter === 'occupied' && available) {
+          return false;
+        }
       }
 
       // 4. Specific student checkboxes
@@ -332,7 +360,8 @@ export default function App() {
     }
     return filtered;
   }, [
-    listings,
+    roleVisibleListings,
+    canViewAllRooms,
     parsedPriceRange,
     boundaryMessage,
     maxListingRent,
@@ -441,7 +470,7 @@ export default function App() {
         pendingApplicationsCount={pendingAppsCount}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
-        totalListings={listings.length}
+        totalListings={roleVisibleListings.length}
       />
 
       {/* Agent Active Workspace Banner with Glowing Agent Name */}
@@ -480,6 +509,7 @@ export default function App() {
         setSelectedBudget={setSelectedBudget}
         statusFilter={statusFilter}
         setStatusFilter={setStatusFilter}
+        canManageStatusFilter={canViewAllRooms}
         filters={filters}
         setFilters={setFilters}
         priceSearch={priceSearch}

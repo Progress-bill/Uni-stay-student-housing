@@ -21,6 +21,7 @@ export default function FilterBar({
   setSelectedBudget,
   statusFilter,
   setStatusFilter,
+  canManageStatusFilter = false,
   filters,
   setFilters,
   priceSearch,
@@ -75,41 +76,43 @@ export default function FilterBar({
             })}
           </div>
 
-          {/* Availability Status Filter Switcher */}
-          <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl w-full md:w-auto">
-            <button
-              onClick={() => setStatusFilter('all')}
-              className={`flex-1 md:flex-none min-h-[44px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center ${
-                statusFilter === 'all'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              All Status
-            </button>
-            <button
-              onClick={() => setStatusFilter('available')}
-              className={`flex-1 md:flex-none min-h-[44px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                statusFilter === 'available'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-emerald-700 hover:bg-emerald-50'
-              }`}
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
-              <span>Available</span>
-            </button>
-            <button
-              onClick={() => setStatusFilter('occupied')}
-              className={`flex-1 md:flex-none min-h-[44px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
-                statusFilter === 'occupied'
-                  ? 'bg-rose-600 text-white shadow-xs'
-                  : 'text-rose-700 hover:bg-rose-50'
-              }`}
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
-              <span>Booked</span>
-            </button>
-          </div>
+          {/* Availability Status Filter Switcher (Exclusive to Signed-In Agents & Admins) */}
+          {canManageStatusFilter && (
+            <div className="flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl w-full md:w-auto">
+              <button
+                onClick={() => setStatusFilter('all')}
+                className={`flex-1 md:flex-none min-h-[44px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer text-center ${
+                  statusFilter === 'all'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                All Rooms
+              </button>
+              <button
+                onClick={() => setStatusFilter('available')}
+                className={`flex-1 md:flex-none min-h-[44px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  statusFilter === 'available'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-emerald-700 hover:bg-emerald-50'
+                }`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
+                <span>Available</span>
+              </button>
+              <button
+                onClick={() => setStatusFilter('occupied')}
+                className={`flex-1 md:flex-none min-h-[44px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                  statusFilter === 'occupied'
+                    ? 'bg-rose-600 text-white shadow-xs'
+                    : 'text-rose-700 hover:bg-rose-50'
+                }`}
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
+                <span>Booked</span>
+              </button>
+            </div>
+          )}
 
           {/* Reset button */}
           {activeFilterCount > 0 && (
