@@ -474,15 +474,15 @@ export default function VideoPlayerModal({ room, onClose }) {
         }}
         className={`fixed z-50 transition-all duration-300 ${
           isPip
-            ? 'bottom-[calc(1rem+env(safe-area-inset-bottom))] right-3 left-3 sm:left-auto sm:right-6 sm:w-80 max-w-[calc(100vw-1.5rem)] shadow-2xl rounded-2xl overflow-hidden border border-slate-700/50'
-            : 'inset-0 h-[100dvh] min-h-[100dvh] bg-black/90 backdrop-blur-md flex items-center justify-center sm:p-4 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] overflow-y-auto'
+            ? 'bottom-[calc(1rem+env(safe-area-inset-bottom))] right-3 left-3 sm:left-auto sm:right-6 sm:w-96 max-w-[calc(100vw-1.5rem)] shadow-2xl rounded-2xl overflow-hidden border border-slate-700/50'
+            : 'inset-0 h-[100dvh] min-h-[100dvh] bg-black/95 backdrop-blur-md flex items-center justify-center sm:p-4 md:p-6 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] overflow-y-auto'
         }`}
       >
         <div 
           className={`bg-slate-950 text-white overflow-hidden shadow-2xl flex flex-col border-slate-800 ${
             isPip
               ? 'w-full rounded-2xl border'
-              : 'w-full h-full sm:h-auto max-w-2xl sm:max-h-[90dvh] sm:my-auto sm:rounded-2xl sm:border overflow-y-auto'
+              : 'w-full h-full sm:h-auto max-w-4xl sm:max-h-[94dvh] sm:my-auto sm:rounded-3xl sm:border overflow-y-auto'
           }`}
         >
           {/* Outer Room Tour Stage Container (Container-Level Fullscreen Target — NEVER individual <video>) */}
@@ -605,8 +605,8 @@ export default function VideoPlayerModal({ room, onClose }) {
                 isFullscreen
                   ? 'flex-1 min-h-0'
                   : isPip
-                  ? 'h-[180px]'
-                  : 'flex-1 min-h-[200px] max-h-[48dvh] sm:flex-none sm:h-[min(50dvh,420px)]'
+                  ? 'h-[200px]'
+                  : 'flex-1 min-h-[240px] max-h-[54dvh] sm:flex-none sm:h-[min(58dvh,540px)]'
               }`}
             >
               {playlist.map((clip, index) => {
