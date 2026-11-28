@@ -440,9 +440,45 @@ export default function VideoPlayerModal({ room, onClose }) {
     }).format(amt);
   };
 
+  const normalizeDigits = (val) => String(val || '').replace(/[^\d]/g, '');
+  const phonesMatch = (p1, p2) => {
+    const d1 = normalizeDigits(p1);
+    const d2 = normalizeDigits(p2);
+    if (!d1 || !d2) return false;
+    if (d1 === d2) return true;
+    return d1.length >= 10 && d2.length >= 10 && d1.slice(-10) === d2.slice(-10);
+  };
+
+  // Detect whether this room tour was uploaded by the Main Admin
+  const isUploadedByMainAdmin = Boolean(
+    room.uploaderRole === 'admin' ||
+    room.agentId === 'user-admin-1' ||
+    (isAdmin && user?.id && room.agentId === user.id) ||
+    (isAdmin && phonesMatch(room.agentPhone, user?.phone)) ||
+    phonesMatch(room.agentPhone, '9041543868') ||
+    (!room.agentId && !room.agentPhone)
+  );
+
+  // Format uploading agent's phone for wa.me link and display
+  const rawUploaderPhone = String(room.agentPhone || '').trim();
+  const uploaderWaDigits = (() => {
+    const d = normalizeDigits(rawUploaderPhone);
+    if (!d) return '';
+    return d.length === 10 ? `91${d}` : d;
+  })();
+
+  // Hide WhatsApp button when Main Admin views their own uploaded video (or if an agent upload lacks a phone)
+  const shouldShowWhatsAppButton = isAdmin
+    ? (!isUploadedByMainAdmin && Boolean(uploaderWaDigits))
+    : true;
+
   const getWhatsAppUrl = () => {
     let msg = '';
     const sectionName = activeClip?.title || 'Sleeping Room';
+    if (isAdmin && !isUploadedByMainAdmin && uploaderWaDigits) {
+      msg = `Hello ${room.agentName || 'Agent'}, this is Main Admin regarding your uploaded room tour "${room.title}" (currently viewing: ${sectionName}, Rent: ${formatPrice(room.rentAmount)}/mo).`;
+      return `https://wa.me/${uploaderWaDigits}?text=${encodeURIComponent(msg)}`;
+    }
     if (isAgent) {
       const agentIdentifier = user?.name ? `Agent ${user.name} (${user.phone})` : (user?.phone ? `Agent (${user.phone})` : 'an active House Agent');
       msg = `Hello Admin! I am ${agentIdentifier}. I reviewed the 3-part room tour (currently viewing: ${sectionName}) for "${room.title}" (Rent: ${formatPrice(room.rentAmount)}/mo). I have a client who wants this room and I am inquiring about the current room status — is it still vacant and available for my client to book?`;
@@ -760,18 +796,32 @@ export default function VideoPlayerModal({ room, onClose }) {
                   )}
                 </div>
 
-                {/* 4. Compact Action Buttons: Book WhatsApp & Close */}
+                {/* 4. Compact Action Buttons: WhatsApp (Uploading Agent for Admin, hidden for Admin's own uploads) & Close */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <a
-                    href={getWhatsAppUrl()}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm shadow-emerald-600/30 transition-all cursor-pointer whitespace-nowrap"
-                    title={isAgent ? "Inquire room status with Admin for your client" : "Book Visit on WhatsApp (+91 9041543868)"}
-                  >
-                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isAgent ? 'Inquire Status' : 'Book Agent'}</span>
-                  </a>
+                  {shouldShowWhatsAppButton && (
+                    <a
+                      href={getWhatsAppUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm shadow-emerald-600/30 transition-all cursor-pointer whitespace-nowrap"
+                      title={
+                        isAdmin
+                          ? `WhatsApp Uploading Agent (${room.agentName || 'Agent'}: ${rawUploaderPhone})`
+                          : isAgent
+                          ? 'Inquire room status with Admin for your client'
+                          : 'Book Visit on WhatsApp (+91 9041543868)'
+                      }
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isAdmin
+                          ? `Uploading Agent (${rawUploaderPhone})`
+                          : isAgent
+                          ? 'Inquire Status'
+                          : 'Book Agent'}
+                      </span>
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={handleClose}

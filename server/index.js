@@ -752,8 +752,35 @@ const isRoomAvailable = (room) => {
 
 // Helper: Sanitize private fields for unauthenticated public responses
 const sanitizePublicListing = (room) => {
-  const { landlordPhone: _lp, landlordName: _ln, hasPendingDeleteRequest: _pd, ...publicRoom } = room;
+  const {
+    landlordPhone: _lp,
+    landlordName: _ln,
+    agentPhone: _ap,
+    uploaderRole: _ur,
+    hasPendingDeleteRequest: _pd,
+    ...publicRoom
+  } = room;
   return publicRoom;
+};
+
+// Helper: Enrich listing with resolved uploader role & phone for authenticated Admin/Agent views
+const enrichListingUploader = (room, usersList) => {
+  const matchedUser = usersList.find(
+    u => (room.agentId && u.id === room.agentId) || (room.agentPhone && isPhoneMatch(u.phone, room.agentPhone))
+  );
+  const resolvedPhone = room.agentPhone || matchedUser?.phone || '';
+  const resolvedName = room.agentName || matchedUser?.name || '';
+  const isAdminUploader = Boolean(
+    matchedUser?.role === 'admin' ||
+    room.agentId === 'user-admin-1' ||
+    isPhoneMatch(resolvedPhone, '9041543868')
+  );
+  return {
+    ...room,
+    agentName: resolvedName,
+    agentPhone: resolvedPhone,
+    uploaderRole: isAdminUploader ? 'admin' : 'agent'
+  };
 };
 
 // ==========================================
@@ -1369,13 +1396,14 @@ app.get('/api/listings', async (req, res) => {
   const pendingListingIds = new Set(
     deleteRequests.filter(r => r.status === 'pending').map(r => r.listingId)
   );
+  const usersList = canViewAllRooms ? readJsonFile(usersFilePath) : [];
 
   // Role-based visibility:
   // - Public/Guest visitors ONLY receive available rooms (booked/occupied/reserved hidden)
-  // - Authenticated Agents & Admins receive ALL rooms (available + booked)
+  // - Authenticated Agents & Admins receive ALL rooms (available + booked) with uploader metadata
   const visibleListings = canViewAllRooms
     ? listings.map(l => ({
-        ...l,
+        ...enrichListingUploader(l, usersList),
         hasPendingDeleteRequest: pendingListingIds.has(l.id)
       }))
     : listings
@@ -1409,11 +1437,12 @@ app.get('/api/listings/:id', (req, res) => {
     return res.json({ success: true, data: sanitizePublicListing(room) });
   }
 
+  const usersList = readJsonFile(usersFilePath);
   const deleteRequests = readJsonFile(deleteRequestsFilePath);
   const hasPendingDeleteRequest = deleteRequests.some(
     r => r.status === 'pending' && r.listingId === room.id
   );
-  res.json({ success: true, data: { ...room, hasPendingDeleteRequest } });
+  res.json({ success: true, data: { ...enrichListingUploader(room, usersList), hasPendingDeleteRequest } });
 });
 
 // PATCH /api/listings/:id/status (Main Admin or Agent updates room status)
