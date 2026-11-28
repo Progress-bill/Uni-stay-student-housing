@@ -132,34 +132,36 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 h-[100dvh] min-h-[100dvh] overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-auto">
         
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-slate-50/70">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center shadow-xs">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-100 bg-slate-50/70">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-2xl bg-blue-100 text-blue-700 flex items-center justify-center shadow-xs shrink-0">
               <Building2 className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-bold text-slate-900">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 truncate">
                 Edit Room Details & Labeling
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 truncate">
                 ID: <span className="font-mono text-slate-700 font-semibold">{room.id}</span>
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 rounded-xl transition-all cursor-pointer"
+            aria-label="Close modal"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 rounded-xl transition-all cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-5 sm:space-y-6 max-h-[82dvh] overflow-y-auto overflow-x-hidden">
           
           {errorMsg && (
             <div className="p-3.5 bg-red-50 border border-red-200 rounded-2xl flex items-center gap-2.5 text-xs text-red-700 font-medium">
@@ -182,7 +184,7 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
               <span>Associated Cloudinary Media</span>
             </h3>
             
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 items-center">
               {/* Cover Photo */}
               <div className="flex flex-col items-center">
                 <span className="text-[10px] font-bold text-slate-500 mb-1">Cover Photo</span>
@@ -264,7 +266,7 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
               1. Title & Pricing Details
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Room Title *
@@ -275,7 +277,7 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Law Gate Comfort AC Studio"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
                 />
               </div>
 
@@ -291,13 +293,13 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
                     value={rentAmount}
                     onChange={(e) => setRentAmount(e.target.value)}
                     placeholder="e.g. 6500"
-                    className="w-full pl-7 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
+                    className="w-full min-h-[44px] pl-7 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Electricity Rate (₹/unit)
@@ -408,7 +410,7 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
               <span>3. Landlord Contact Details</span>
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Landlord Name
@@ -418,7 +420,7 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
                   value={landlordName}
                   onChange={(e) => setLandlordName(e.target.value)}
                   placeholder="e.g. Mr. Sharma"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
                 />
               </div>
 
@@ -431,12 +433,12 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
                   value={landlordPhone}
                   onChange={(e) => setLandlordPhone(e.target.value)}
                   placeholder="e.g. +91 9041543868"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
                 />
               </div>
             </div>
 
-            <label className="flex items-center gap-2 cursor-pointer select-none">
+            <label className="flex items-center gap-2 min-h-[44px] cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={landlordAtPG}
@@ -455,11 +457,11 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
               4. Amenities & Tags
             </h3>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setAcRoom(!acRoom)}
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                className={`min-h-[44px] flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                   acRoom 
                     ? 'bg-blue-50 border-blue-400 text-blue-700 shadow-xs' 
                     : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
@@ -472,7 +474,7 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
               <button
                 type="button"
                 onClick={() => setWaterGeyser(!waterGeyser)}
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                className={`min-h-[44px] flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                   waterGeyser 
                     ? 'bg-amber-50 border-amber-400 text-amber-800 shadow-xs' 
                     : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
@@ -485,7 +487,7 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
               <button
                 type="button"
                 onClick={() => setElectricityBackup(!electricityBackup)}
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                className={`min-h-[44px] flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                   electricityBackup 
                     ? 'bg-emerald-50 border-emerald-400 text-emerald-800 shadow-xs' 
                     : 'bg-white border-slate-200 text-slate-500 hover:bg-slate-50'
@@ -505,25 +507,25 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
                 value={customCategories}
                 onChange={(e) => setCustomCategories(e.target.value)}
                 placeholder="Single Room, Attached Washroom, Boys Only, Walking to Gate 1"
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
+                className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 outline-none focus:bg-white focus:border-blue-500 transition-all"
               />
             </div>
           </div>
 
           {/* Modal Footer */}
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
+          <div className="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-bold transition-all cursor-pointer"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-bold transition-all cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-600/30 transition-all cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-600/30 transition-all cursor-pointer disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
               <span>{isSubmitting ? 'Saving to Cloud...' : 'Save & Sync Details'}</span>

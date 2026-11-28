@@ -347,16 +347,16 @@ export default function RoomCard({
         </div>
 
         {/* Action Buttons Footer */}
-        <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-between gap-2">
+        <div className="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
           
           {/* Watch Video Button */}
           {room.videoUrl && (
             <button
               onClick={() => onWatchVideo(room)}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-all cursor-pointer"
+              className="flex-1 min-w-[120px] min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold transition-all cursor-pointer"
             >
-              <Video className="w-3.5 h-3.5" />
-              <span>{room.videoTree ? '🌳 3-Part Tour' : 'Tour Video'}</span>
+              <Video className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{room.videoTree ? '🌳 3-Part Tour' : 'Tour Video'}</span>
             </button>
           )}
 
@@ -365,21 +365,22 @@ export default function RoomCard({
             href={getWhatsAppUrl()}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shadow-emerald-600/20 transition-all cursor-pointer"
+            className="flex-1 min-w-[120px] min-h-[44px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shadow-emerald-600/20 transition-all cursor-pointer"
             title={isAgent ? "Inquire room status with Admin for your client" : "WhatsApp Admin (+91 9041543868)"}
           >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>{isAgent ? 'Inquire for Client' : 'WhatsApp Agent'}</span>
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{isAgent ? 'Inquire for Client' : 'WhatsApp Agent'}</span>
           </a>
 
           {/* Edit Listing Details Action */}
           {canManageListing && onEditRoom && (
             <button
               onClick={() => onEditRoom(room)}
-              className="p-2 rounded-xl text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
               title="Edit Room Details & Labeling"
+              aria-label="Edit Room Details"
             >
-              <Edit3 className="w-3.5 h-3.5" />
+              <Edit3 className="w-4 h-4" />
             </button>
           )}
 
@@ -387,17 +388,18 @@ export default function RoomCard({
           {isAdmin && (
             <button
               onClick={() => onDeleteListing(room.id)}
-              className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
               title="Delete Listing (Admin Direct Delete)"
+              aria-label="Delete Listing"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-4 h-4" />
             </button>
           )}
 
           {!isAdmin && isAgent && room.agentId === user?.id && (
             room.hasPendingDeleteRequest ? (
               <span 
-                className="px-2.5 py-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-1"
+                className="min-h-[44px] px-2.5 py-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl flex items-center gap-1"
                 title="Deletion request submitted and awaiting Main Admin approval"
               >
                 <Clock className="w-3 h-3 text-amber-600 shrink-0" />
@@ -406,10 +408,11 @@ export default function RoomCard({
             ) : (
               <button
                 onClick={() => onRequestDeleteListing && onRequestDeleteListing(room)}
-                className="p-2 rounded-xl text-slate-400 hover:text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer flex items-center gap-1"
+                className="min-h-[44px] min-w-[44px] px-2 rounded-xl text-slate-400 hover:text-amber-700 hover:bg-amber-50 transition-colors cursor-pointer flex items-center justify-center gap-1"
                 title="Request Listing Deletion (Requires Main Admin Approval)"
+                aria-label="Request Listing Deletion"
               >
-                <Trash2 className="w-3.5 h-3.5 text-amber-600" />
+                <Trash2 className="w-4 h-4 text-amber-600" />
                 <span className="text-[10px] text-amber-800 font-bold hidden sm:inline">Req Delete</span>
               </button>
             )

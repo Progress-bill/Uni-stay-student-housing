@@ -1,5 +1,23 @@
 @import "tailwindcss";
 
+/* Mobile viewport & horizontal overflow protection */
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Hide scrollbars cleanly on horizontal chip strips */
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 /* Custom Leaflet Map styling */
 .leaflet-container {
   width: 100%;

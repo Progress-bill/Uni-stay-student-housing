@@ -620,7 +620,7 @@ export default function AdminPanelModal({
         </div>
 
         {/* Tab Content */}
-        <div className="p-6 max-h-[60vh] overflow-y-auto">
+        <div className="p-4 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-h-[65dvh] overflow-y-auto overflow-x-hidden">
           
           {/* TAB 1: AGENT JOIN REQUESTS */}
           {activeTab === 'applications' && (

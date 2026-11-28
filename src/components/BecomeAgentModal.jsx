@@ -261,7 +261,7 @@ export default function BecomeAgentModal({ isOpen, onClose, onApplicationSubmitt
           </div>
         ) : (
           /* Application Form */
-          <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+          <form onSubmit={handleSubmit} className="p-4 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-4 max-h-[80dvh] overflow-y-auto overflow-x-hidden">
             
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-center gap-2 text-xs font-semibold text-red-700">
