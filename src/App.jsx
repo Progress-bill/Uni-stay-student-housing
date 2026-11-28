@@ -428,7 +428,7 @@ export default function App() {
   const effectiveViewMode = canAccessMap ? viewMode : 'grid';
 
   return (
-    <div className={`min-h-screen flex flex-col selection:bg-blue-100 selection:text-blue-900 pb-20 transition-colors duration-500 ${
+    <div className={`min-h-[100dvh] w-full overflow-x-hidden flex flex-col selection:bg-blue-100 selection:text-blue-900 pb-[calc(6rem+env(safe-area-inset-bottom))] transition-colors duration-500 ${
       isAgent ? 'bg-sky-50/80 text-slate-900' : 'bg-slate-50'
     }`}>
       
@@ -498,13 +498,13 @@ export default function App() {
         
         {/* Dynamic Boundary Notice when price search exceeds max or min listing */}
         {boundaryMessage && (
-          <div className="mb-5 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 rounded-2xl p-4 flex items-center justify-between gap-3 text-amber-950 shadow-xs">
+          <div className="mb-5 bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-950 shadow-xs">
             <div className="flex items-center gap-3 min-w-0">
               <div className="h-9 w-9 rounded-xl bg-amber-100 flex items-center justify-center shrink-0 text-amber-700 shadow-2xs">
                 <AlertCircle className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-bold capitalize text-amber-900">
+                <p className="text-xs sm:text-sm font-bold capitalize text-amber-900 break-words">
                   {boundaryMessage}
                 </p>
                 <p className="text-[11px] text-amber-700 font-medium mt-0.5">
@@ -514,7 +514,7 @@ export default function App() {
             </div>
             <button
               onClick={() => setPriceSearch('')}
-              className="text-xs font-bold text-amber-800 hover:text-amber-950 bg-amber-100 hover:bg-amber-200 px-3 py-1.5 rounded-xl shrink-0 transition-colors cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 text-xs font-bold text-amber-800 hover:text-amber-950 bg-amber-100 hover:bg-amber-200 px-3.5 py-2 rounded-xl shrink-0 transition-colors cursor-pointer"
             >
               Reset Price
             </button>
@@ -575,33 +575,33 @@ export default function App() {
               </p>
 
               {/* Price Sort Controls */}
-              <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+              <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-full sm:w-auto">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1.5 flex items-center gap-1">
                   Sort:
                 </span>
                 <button
                   onClick={() => setSortBy('price-asc')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                  className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
                     sortBy === 'price-asc'
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                   title="Arrange rooms in ascending order of price (Low to High)"
                 >
-                  <ArrowUpNarrowWide className="w-3.5 h-3.5" />
-                  <span>Price: Low to High</span>
+                  <ArrowUpNarrowWide className="w-3.5 h-3.5 shrink-0" />
+                  <span>Low to High</span>
                 </button>
                 <button
                   onClick={() => setSortBy('price-desc')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                  className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
                     sortBy === 'price-desc'
                       ? 'bg-blue-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                   title="Arrange rooms in descending order of price (High to Low)"
                 >
-                  <ArrowDownWideNarrow className="w-3.5 h-3.5" />
-                  <span>Price: High to Low</span>
+                  <ArrowDownWideNarrow className="w-3.5 h-3.5 shrink-0" />
+                  <span>High to Low</span>
                 </button>
               </div>
             </div>
@@ -625,7 +625,7 @@ export default function App() {
 
         {/* Listings Display: SPLIT VIEW (List + Interactive Map) - Admin & House Agent */}
         {!loading && !error && filteredListings.length > 0 && effectiveViewMode === 'split' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100vh-220px)] min-h-[500px]">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-[calc(100dvh-220px)] min-h-[480px]">
             {/* Scrollable Room Cards (Left) */}
             <div className="lg:col-span-6 overflow-y-auto pr-2 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
@@ -670,7 +670,7 @@ export default function App() {
 
         {/* Listings Display: FULL MAP VIEW - Admin & House Agent */}
         {!loading && !error && effectiveViewMode === 'map' && (
-          <div className="h-[calc(100vh-220px)] min-h-[550px] relative">
+          <div className="h-[calc(100dvh-220px)] min-h-[480px] relative">
             <MapView
               rooms={filteredListings}
               selectedRoom={selectedRoom}

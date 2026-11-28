@@ -288,18 +288,20 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200">
+    <div className="fixed inset-0 z-50 h-[100dvh] min-h-[100dvh] overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200 my-auto">
         
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-slate-50/50">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900">Add New Student Room Tour</h2>
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-100 bg-slate-50/50">
+          <div className="min-w-0">
+            <h2 className="text-base sm:text-xl font-bold text-slate-900 truncate">Add New Student Room Tour</h2>
             <p className="text-xs text-slate-500">Upload video tour, set GPS pin, rent & student amenities</p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+            aria-label="Close modal"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -313,7 +315,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
               e.preventDefault();
             }
           }}
-          className="p-6 space-y-6 max-h-[80vh] overflow-y-auto"
+          className="p-4 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-5 sm:space-y-6 max-h-[82dvh] overflow-y-auto overflow-x-hidden"
         >
           
           {errorMsg && (
@@ -339,7 +341,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1">
                   <IndianRupee className="w-3.5 h-3.5 text-blue-600" /> Monthly Rent (₹) *
@@ -350,7 +352,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                   placeholder="e.g. 4500"
                   value={rentAmount}
                   onChange={(e) => setRentAmount(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
                 />
               </div>
 
@@ -364,12 +366,12 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                   placeholder="e.g. 8.0"
                   value={electricityPerUnit}
                   onChange={(e) => setElectricityPerUnit(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                   Pricing Tier Group
@@ -383,7 +385,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                       key={tier.id}
                       type="button"
                       onClick={() => setPriceGroup(tier.id)}
-                      className={`py-2 px-1 rounded-xl text-xs font-medium border text-center transition-all cursor-pointer ${
+                      className={`min-h-[44px] py-2 px-2 rounded-xl text-xs font-medium border text-center transition-all cursor-pointer ${
                         priceGroup === tier.id 
                           ? 'bg-blue-50 border-blue-500 text-blue-700 font-bold ring-2 ring-blue-500/20' 
                           : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
@@ -402,7 +404,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                 <select
                   value={status}
                   onChange={(e) => setStatus(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 outline-none cursor-pointer"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-blue-500/20 outline-none cursor-pointer"
                 >
                   <option value="available">🟢 Available for Rent</option>
                   <option value="occupied">🔴 Booked / Occupied</option>
@@ -431,9 +433,9 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
               Key Student Amenities (Check all that apply)
             </h3>
             
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {/* Landlord stays at PG */}
-              <label className="flex items-center gap-3 p-2.5 rounded-xl bg-white border border-slate-200 hover:border-slate-300 cursor-pointer transition-colors">
+              <label className="flex items-center gap-3 p-3 min-h-[44px] rounded-xl bg-white border border-slate-200 hover:border-slate-300 cursor-pointer transition-colors">
                 <input
                   type="checkbox"
                   checked={landlordAtPG}
@@ -511,7 +513,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                   Landlord Full Name
@@ -521,7 +523,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                   placeholder="e.g. Ramesh Gupta"
                   value={landlordName}
                   onChange={(e) => setLandlordName(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500/20 outline-none"
+                  className="w-full min-h-[44px] px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500/20 outline-none"
                 />
               </div>
 
@@ -534,7 +536,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                   placeholder="e.g. +91 98101 23456"
                   value={landlordPhone}
                   onChange={(e) => setLandlordPhone(e.target.value)}
-                  className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-amber-500/20 outline-none"
+                  className="w-full min-h-[44px] px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-amber-500/20 outline-none"
                 />
               </div>
             </div>
@@ -545,19 +547,19 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
               Custom Categories / Tags
             </label>
-            <div className="flex gap-2 mb-2">
+            <div className="flex flex-col sm:flex-row gap-2 mb-2">
               <input
                 type="text"
                 placeholder="e.g. Boys Only, Walking distance to Metro, Attached Balcony"
                 value={tagInput}
                 onChange={(e) => setTagInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddTag(); } }}
-                className="flex-1 px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
+                className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-500/20 outline-none"
               />
               <button
                 type="button"
                 onClick={handleAddTag}
-                className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-semibold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-semibold cursor-pointer shrink-0"
               >
                 Add Tag
               </button>
@@ -582,29 +584,29 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
           </div>
 
           {/* Section 4: Tree Structure Video Tour Upload (Max 3, All Mandatory) */}
-          <div className="p-5 bg-slate-50 rounded-3xl border border-slate-200/90 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-1 border-b border-slate-200/60">
-              <div>
+          <div className="p-3.5 sm:p-5 bg-slate-50 rounded-2xl sm:rounded-3xl border border-slate-200/90 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-1 border-b border-slate-200/60">
+              <div className="min-w-0">
                 <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
-                  <GitFork className="w-4 h-4 text-blue-600 rotate-180" />
+                  <GitFork className="w-4 h-4 text-blue-600 rotate-180 shrink-0" />
                   <span>3-Part Room Tour Tree Structure</span>
                 </h3>
                 <p className="text-[11px] text-slate-500">
                   Binary tree video tour: Sleeping Room (Root), Kitchen (Left), Washing Room (Right).
                 </p>
               </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100/80 px-2.5 py-1 rounded-full w-fit">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100/80 px-2.5 py-1 rounded-full w-fit shrink-0">
                 Max 500MB / Video
               </span>
             </div>
 
             {/* Single Continuous Video Guidance Banner */}
-            <div className="p-3.5 bg-amber-50/90 border border-amber-200/90 rounded-2xl flex items-start gap-3 text-xs text-amber-950">
+            <div className="p-3 sm:p-3.5 bg-amber-50/90 border border-amber-200/90 rounded-2xl flex items-start gap-2.5 sm:gap-3 text-xs text-amber-950">
               <div className="p-2 rounded-xl bg-amber-500 text-white shrink-0 mt-0.5 shadow-sm">
                 <Scissors className="w-4 h-4" />
               </div>
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-extrabold text-amber-950">Have only one continuous video?</span>
                   <span className="text-[10px] bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full font-black uppercase tracking-wider">Tip</span>
                 </div>
@@ -618,13 +620,13 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
               </div>
             </div>
 
-            {/* Tree Completion Status Tracker */}
-            <div className="p-2.5 bg-white rounded-2xl border border-slate-200 flex items-center justify-between text-xs">
-              <span className="font-bold text-slate-700 flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-blue-600" />
+            {/* Tree Completion Status Tracker (Wraps cleanly on narrow mobile screens) */}
+            <div className="p-2.5 sm:p-3 bg-white rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-slate-700 flex items-center gap-1.5 shrink-0">
+                <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
                 Tour Tree Readiness:
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                   (videoSleepingFile || videoSleepingUrl.trim()) ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-400'
                 }`}>
@@ -647,13 +649,13 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
             <div className="space-y-3">
               
               {/* 1. ROOT NODE: Sleeping Room */}
-              <div className="p-4 bg-blue-50/70 rounded-2xl border-2 border-blue-200 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-lg bg-blue-600 text-white">
+              <div className="p-3.5 sm:p-4 bg-blue-50/70 rounded-2xl border-2 border-blue-200 space-y-2.5 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="p-1.5 rounded-lg bg-blue-600 text-white shrink-0">
                       <Bed className="w-4 h-4" />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-xs font-black text-blue-950 uppercase tracking-wider block">
                         Root Node: Sleeping Room
                       </span>
@@ -662,47 +664,47 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                       </span>
                     </div>
                   </div>
-                  <span className="text-[10px] font-extrabold text-red-600 bg-red-100 px-2 py-0.5 rounded-md">
+                  <span className="text-[10px] font-extrabold text-red-600 bg-red-100 px-2 py-0.5 rounded-md shrink-0">
                     Required
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  <div className="min-w-0">
                     <input
                       type="file"
                       accept="video/*"
                       onChange={(e) => setVideoSleepingFile(e.target.files[0] || null)}
-                      className="block w-full text-[11px] text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-[11px] file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 file:cursor-pointer"
+                      className="block w-full max-w-full min-h-[44px] text-xs text-slate-500 file:mr-2 file:min-h-[44px] file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 file:cursor-pointer"
                     />
                     {videoSleepingFile && (
-                      <div className="mt-1 flex items-center justify-between text-[11px] text-emerald-700 font-medium">
-                        <span>✓ {videoSleepingFile.name} ({(videoSleepingFile.size / (1024 * 1024)).toFixed(1)} MB)</span>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-emerald-700 font-medium min-w-0">
+                        <span className="truncate min-w-0">✓ {videoSleepingFile.name} ({(videoSleepingFile.size / (1024 * 1024)).toFixed(1)} MB)</span>
                         <button
                           type="button"
                           onClick={() => setVideoSleepingFile(null)}
-                          className="text-slate-400 hover:text-red-600 cursor-pointer"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
                           title="Remove file"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     )}
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <input
                       type="url"
                       placeholder="Or paste sleeping room video URL"
                       value={videoSleepingUrl}
                       onChange={(e) => setVideoSleepingUrl(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-white border border-blue-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500/20 outline-none"
+                      className="w-full min-h-[44px] px-3 py-2 bg-white border border-blue-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500/20 outline-none"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* Tree Branch Visual Connector */}
-              <div className="flex flex-col items-center justify-center my-1">
+              {/* Tree Branch Visual Connector (horizontal on md+, vertical stem on mobile) */}
+              <div className="hidden md:flex flex-col items-center justify-center my-1">
                 <div className="w-0.5 h-4 bg-slate-300" />
                 <div className="w-2/3 h-0.5 bg-slate-300" />
                 <div className="flex justify-between w-2/3">
@@ -710,18 +712,21 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                   <div className="w-0.5 h-3 bg-slate-300" />
                 </div>
               </div>
+              <div className="flex md:hidden justify-center my-0.5">
+                <div className="w-0.5 h-4 bg-slate-300" />
+              </div>
 
-              {/* Subtree Nodes Grid (Kitchen Left, Washing Room Right) */}
+              {/* Subtree Nodes Grid (Stacked vertically <768px, side-by-side on md+) */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 
                 {/* 2. LEFT SUBTREE: Kitchen */}
-                <div className="p-4 bg-amber-50/70 rounded-2xl border-2 border-amber-200 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="p-1.5 rounded-lg bg-amber-600 text-white">
+                <div className="p-3.5 sm:p-4 bg-amber-50/70 rounded-2xl border-2 border-amber-200 space-y-2.5 overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="p-1.5 rounded-lg bg-amber-600 text-white shrink-0">
                         <UtensilsCrossed className="w-4 h-4" />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-xs font-black text-amber-950 uppercase tracking-wider block">
                           Left Subtree: Kitchen
                         </span>
@@ -730,28 +735,28 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                         </span>
                       </div>
                     </div>
-                    <span className="text-[10px] font-extrabold text-red-600 bg-red-100 px-2 py-0.5 rounded-md">
+                    <span className="text-[10px] font-extrabold text-red-600 bg-red-100 px-2 py-0.5 rounded-md shrink-0">
                       Required
                     </span>
                   </div>
 
-                  <div className="space-y-2 pt-1">
+                  <div className="flex flex-col gap-2.5 pt-1">
                     <input
                       type="file"
                       accept="video/*"
                       onChange={(e) => setVideoKitchenFile(e.target.files[0] || null)}
-                      className="block w-full text-[11px] text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-[11px] file:font-semibold file:bg-amber-600 file:text-white hover:file:bg-amber-700 file:cursor-pointer"
+                      className="block w-full max-w-full min-h-[44px] text-xs text-slate-500 file:mr-2 file:min-h-[44px] file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-amber-600 file:text-white hover:file:bg-amber-700 file:cursor-pointer"
                     />
                     {videoKitchenFile && (
-                      <div className="flex items-center justify-between text-[11px] text-emerald-700 font-medium">
-                        <span>✓ {videoKitchenFile.name} ({(videoKitchenFile.size / (1024 * 1024)).toFixed(1)} MB)</span>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 font-medium min-w-0">
+                        <span className="truncate min-w-0">✓ {videoKitchenFile.name} ({(videoKitchenFile.size / (1024 * 1024)).toFixed(1)} MB)</span>
                         <button
                           type="button"
                           onClick={() => setVideoKitchenFile(null)}
-                          className="text-slate-400 hover:text-red-600 cursor-pointer"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
                           title="Remove file"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     )}
@@ -760,19 +765,19 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                       placeholder="Or paste kitchen video URL"
                       value={videoKitchenUrl}
                       onChange={(e) => setVideoKitchenUrl(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-white border border-amber-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500/20 outline-none"
+                      className="w-full min-h-[44px] px-3 py-2 bg-white border border-amber-200 rounded-xl text-xs focus:ring-2 focus:ring-amber-500/20 outline-none"
                     />
                   </div>
                 </div>
 
                 {/* 3. RIGHT SUBTREE: Washing Room */}
-                <div className="p-4 bg-teal-50/70 rounded-2xl border-2 border-teal-200 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="p-1.5 rounded-lg bg-teal-600 text-white">
+                <div className="p-3.5 sm:p-4 bg-teal-50/70 rounded-2xl border-2 border-teal-200 space-y-2.5 overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="p-1.5 rounded-lg bg-teal-600 text-white shrink-0">
                         <Bath className="w-4 h-4" />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-xs font-black text-teal-950 uppercase tracking-wider block">
                           Right Subtree: Washing Room
                         </span>
@@ -781,28 +786,28 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                         </span>
                       </div>
                     </div>
-                    <span className="text-[10px] font-extrabold text-red-600 bg-red-100 px-2 py-0.5 rounded-md">
+                    <span className="text-[10px] font-extrabold text-red-600 bg-red-100 px-2 py-0.5 rounded-md shrink-0">
                       Required
                     </span>
                   </div>
 
-                  <div className="space-y-2 pt-1">
+                  <div className="flex flex-col gap-2.5 pt-1">
                     <input
                       type="file"
                       accept="video/*"
                       onChange={(e) => setVideoWashingFile(e.target.files[0] || null)}
-                      className="block w-full text-[11px] text-slate-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-[11px] file:font-semibold file:bg-teal-600 file:text-white hover:file:bg-teal-700 file:cursor-pointer"
+                      className="block w-full max-w-full min-h-[44px] text-xs text-slate-500 file:mr-2 file:min-h-[44px] file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-teal-600 file:text-white hover:file:bg-teal-700 file:cursor-pointer"
                     />
                     {videoWashingFile && (
-                      <div className="flex items-center justify-between text-[11px] text-emerald-700 font-medium">
-                        <span>✓ {videoWashingFile.name} ({(videoWashingFile.size / (1024 * 1024)).toFixed(1)} MB)</span>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-700 font-medium min-w-0">
+                        <span className="truncate min-w-0">✓ {videoWashingFile.name} ({(videoWashingFile.size / (1024 * 1024)).toFixed(1)} MB)</span>
                         <button
                           type="button"
                           onClick={() => setVideoWashingFile(null)}
-                          className="text-slate-400 hover:text-red-600 cursor-pointer"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
                           title="Remove file"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     )}
@@ -811,7 +816,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                       placeholder="Or paste washing room video URL"
                       value={videoWashingUrl}
                       onChange={(e) => setVideoWashingUrl(e.target.value)}
-                      className="w-full px-3 py-1.5 bg-white border border-teal-200 rounded-xl text-xs focus:ring-2 focus:ring-teal-500/20 outline-none"
+                      className="w-full min-h-[44px] px-3 py-2 bg-white border border-teal-200 rounded-xl text-xs focus:ring-2 focus:ring-teal-500/20 outline-none"
                     />
                   </div>
                 </div>
@@ -821,32 +826,32 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
             </div>
 
             {/* Cover Photo Upload (Card Thumbnail) */}
-            <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-2 pt-3">
+            <div className="p-3.5 sm:p-4 bg-white rounded-2xl border border-slate-200 space-y-2.5 pt-3 overflow-hidden">
               <label className="block text-xs font-bold text-slate-800">
                 Cover Photo (Card Thumbnail)
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="min-w-0">
                   <input
                     type="file"
                     accept="image/*"
                     onChange={(e) => setImageFile(e.target.files[0] || null)}
-                    className="block w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-white hover:file:bg-slate-900 file:cursor-pointer"
+                    className="block w-full max-w-full min-h-[44px] text-xs text-slate-500 file:mr-3 file:min-h-[44px] file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-white hover:file:bg-slate-900 file:cursor-pointer"
                   />
                   {imageFile && (
-                    <p className="mt-1 text-[11px] text-emerald-600 font-medium">
+                    <p className="mt-1 text-[11px] text-emerald-600 font-medium truncate">
                       ✓ Photo selected: {imageFile.name}
                     </p>
                   )}
                 </div>
 
-                <div>
+                <div className="min-w-0">
                   <input
                     type="url"
                     placeholder="Or paste cover photo URL"
                     value={imageUrlFallback}
                     onChange={(e) => setImageUrlFallback(e.target.value)}
-                    className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500/20 outline-none"
+                    className="w-full min-h-[44px] px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500/20 outline-none"
                   />
                 </div>
               </div>
@@ -854,26 +859,26 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
           </div>
 
           {/* Section 5: GPS Location Pin on Map */}
-          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
-            <div className="flex items-center justify-between">
+          <div className="p-3.5 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-blue-600" /> House GPS Pin Location
+                  <MapPin className="w-4 h-4 text-blue-600 shrink-0" /> House GPS Pin Location
                 </h3>
                 <p className="text-[11px] text-slate-500">Click anywhere on the map below to place the pin</p>
               </div>
               <button
                 type="button"
                 onClick={handleGetCurrentLocation}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer transition-colors"
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-semibold cursor-pointer transition-colors shrink-0"
               >
-                <LocateFixed className="w-3.5 h-3.5" />
+                <LocateFixed className="w-4 h-4" />
                 <span>My Location</span>
               </button>
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
                 <label className="block text-xs font-semibold text-slate-600">
                   House Address / Landmark
                 </label>
@@ -890,7 +895,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                   )}
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   placeholder="e.g. House #14, Lane 2, Near Engineering Campus Gate"
@@ -903,13 +908,13 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                       handleLocateTypedAddress();
                     }
                   }}
-                  className="flex-1 px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500/20 outline-none"
+                  className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500/20 outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleLocateTypedAddress}
                   disabled={searchingAddress || !address.trim()}
-                  className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shrink-0"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
                   title="Locate this address on the map below"
                 >
                   {searchingAddress ? (
@@ -923,7 +928,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
             </div>
 
             {/* Interactive Pin Picker Map */}
-            <div className="h-72 w-full rounded-2xl overflow-hidden border border-slate-200 shadow-inner">
+            <div className="h-64 sm:h-72 w-full rounded-2xl overflow-hidden border border-slate-200 shadow-inner">
               <MapView
                 pickerMode={true}
                 pickerLocation={{ lat: latitude, lng: longitude }}
@@ -931,25 +936,25 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
               />
             </div>
 
-            <div className="flex items-center gap-4 text-xs font-mono text-slate-600 bg-white p-2 rounded-xl border border-slate-200">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-slate-600 bg-white p-2.5 rounded-xl border border-slate-200">
               <span>Latitude: <strong>{latitude}</strong></span>
               <span>Longitude: <strong>{longitude}</strong></span>
             </div>
           </div>
 
           {/* Modal Footer */}
-          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3 pt-4 border-t border-slate-100">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold text-xs transition-colors cursor-pointer"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold text-xs transition-colors cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs shadow-md shadow-blue-600/30 transition-all cursor-pointer disabled:opacity-50"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs shadow-md shadow-blue-600/30 transition-all cursor-pointer disabled:opacity-50"
             >
               {isSubmitting ? 'Uploading & Saving...' : 'Publish Room Listing'}
             </button>
