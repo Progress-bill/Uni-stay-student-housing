@@ -68,7 +68,7 @@ export default function RoomCard({
 
   return (
     <div 
-      className={`group bg-white rounded-2xl border transition-all duration-300 overflow-hidden flex flex-col ${
+      className={`group w-full h-full bg-white rounded-2xl border transition-all duration-300 overflow-hidden flex flex-col ${
         isSelected 
           ? 'border-blue-600 ring-2 ring-blue-500/20 shadow-xl' 
           : 'border-slate-200/90 hover:border-blue-300 hover:shadow-lg hover:-translate-y-0.5'

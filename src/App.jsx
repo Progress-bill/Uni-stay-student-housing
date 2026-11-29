@@ -12,6 +12,7 @@ import AdminPanelModal from './components/AdminPanelModal';
 import DeleteRequestModal from './components/DeleteRequestModal';
 import EditRoomModal from './components/EditRoomModal';
 import InstallAppBanner from './components/InstallAppBanner';
+import PriceTierCarousel, { PRICE_TIERS } from './components/PriceTierCarousel';
 import { useAuth } from './context/AuthContext';
 import { 
   Home, 
@@ -374,6 +375,17 @@ export default function App() {
     sortBy
   ]);
 
+  // Group filtered listings into 6 stacked vertical price-tier carousels (₹5k to ₹10k)
+  const priceTierSections = useMemo(() => {
+    const orderedTiers = sortBy === 'price-desc' ? [...PRICE_TIERS].reverse() : PRICE_TIERS;
+    return orderedTiers
+      .map((tier) => ({
+        tier,
+        rooms: filteredListings.filter((room) => tier.match(Number(room.rentAmount) || 0))
+      }))
+      .filter((section) => section.rooms.length > 0);
+  }, [filteredListings, sortBy]);
+
   // Handler when new room is added
   const handleRoomAdded = (newRoom) => {
     setListings(prev => [newRoom, ...prev]);
@@ -636,12 +648,13 @@ export default function App() {
                 </button>
               </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredListings.map(room => (
-                <RoomCard
-                  key={room.id}
-                  room={room}
-                  isSelected={selectedRoom?.id === room.id}
+            <div className="space-y-6 sm:space-y-8">
+              {priceTierSections.map(({ tier, rooms }) => (
+                <PriceTierCarousel
+                  key={tier.id}
+                  tier={tier}
+                  rooms={rooms}
+                  selectedRoomId={selectedRoom?.id}
                   onWatchVideo={(r) => setActiveVideoRoom(r)}
                   onSelectMapPin={handleSelectMapPin}
                   onDeleteListing={handleDeleteListing}
