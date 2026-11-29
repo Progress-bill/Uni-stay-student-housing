@@ -84,7 +84,7 @@ export default function PriceTierCarousel({
   const handleScroll = (direction) => {
     const el = trackRef.current;
     if (!el) return;
-    const scrollAmount = 314; // 300px desktop card + 14px gap
+    const scrollAmount = 276; // 264px compact desktop card + 12px gap
     el.scrollBy({
       left: direction === 'left' ? -scrollAmount : scrollAmount,
       behavior: 'smooth'
@@ -144,16 +144,16 @@ export default function PriceTierCarousel({
         </div>
       </div>
 
-      {/* Horizontal Swipeable Room Carousel (CSS Scroll Snap + Hidden Scrollbar) */}
+      {/* Horizontal Swipeable Room Carousel (Compact & Dense, CSS Scroll Snap + Hidden Scrollbar) */}
       <div
         ref={trackRef}
         onScroll={updateScrollButtons}
-        className="flex gap-[14px] overflow-x-auto snap-x snap-mandatory scroll-smooth scrollbar-none pt-1 pb-4 px-4 sm:px-0.5 items-stretch"
+        className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth scrollbar-none pt-1 pb-3 px-4 sm:px-0.5 items-stretch"
       >
         {rooms.map((room) => (
           <div
             key={room.id}
-            className="flex-none basis-[82%] max-w-[310px] md:basis-[300px] md:max-w-[300px] snap-start flex"
+            className="flex-none basis-[76%] max-w-[272px] md:basis-[264px] md:max-w-[264px] snap-start flex"
           >
             <RoomCard
               room={room}

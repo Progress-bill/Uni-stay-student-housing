@@ -648,7 +648,7 @@ export default function App() {
                 </button>
               </div>
             </div>
-            <div className="space-y-6 sm:space-y-8">
+            <div className="space-y-5 sm:space-y-6">
               {priceTierSections.map(({ tier, rooms }) => (
                 <PriceTierCarousel
                   key={tier.id}
