@@ -1,5 +1,837 @@
 [
   {
+    "id": "house-cloud-1791477781000-16",
+    "title": "Harmony Student Haven #16",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 4500,
+    "electricityPerUnit": 8,
+    "priceGroup": "standard",
+    "status": "available",
+    "landlordAtPG": true,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5235,
+    "longitude": 77.209,
+    "address": "Sector 22, Near Market, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477781/unistay_rooms/videos/qpaa0wbuec2rpegq8xpg.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477781/unistay_rooms/videos/qpaa0wbuec2rpegq8xpg.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477781/unistay_rooms/videos/xbofbncgepozc2uvki3c.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477782/unistay_rooms/videos/lvcfc5yazet42ww4xbpg.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791477797/unistay_rooms/images/c5jnkngc88hnhykuelua.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-08T16:43:01Z"
+  },
+  {
+    "id": "house-cloud-1791477382000-15",
+    "title": "Royal Oak AC Residency #15",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 8200,
+    "electricityPerUnit": 8,
+    "priceGroup": "premium",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": true,
+    "waterGeyser": true,
+    "latitude": 28.5175,
+    "longitude": 77.191,
+    "address": "Chitkara Campus Road, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477382/unistay_rooms/videos/elcnbjbjwergfyfu4wvg.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477382/unistay_rooms/videos/elcnbjbjwergfyfu4wvg.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477382/unistay_rooms/videos/exbzgkmf1ahnu2znrvem.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477384/unistay_rooms/videos/frnbx83e5c5nnancfab4.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791477401/unistay_rooms/images/ydp7gybkwaqn83qsurgo.jpg"
+    ],
+    "customCategories": [
+      "AC Room",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-08T16:36:22Z"
+  },
+  {
+    "id": "house-cloud-1791477060000-14",
+    "title": "Metro Edge Independent Room #14",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 5200,
+    "electricityPerUnit": 8,
+    "priceGroup": "standard",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5535,
+    "longitude": 77.215,
+    "address": "Law Gate Student Hub, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477060/unistay_rooms/videos/r65ryzacg5pnueagoceg.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477060/unistay_rooms/videos/r65ryzacg5pnueagoceg.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477060/unistay_rooms/videos/tf6it0f6qokrcpfealgy.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791477060/unistay_rooms/videos/pv1mch27jdcbtlyv0rfq.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791477071/unistay_rooms/images/ovirr6mdmdbyy7hd73vt.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-08T16:31:00Z"
+  },
+  {
+    "id": "house-cloud-1791130861000-13",
+    "title": "Greenview Budget Single PG #13",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 3800,
+    "electricityPerUnit": 8,
+    "priceGroup": "budget",
+    "status": "available",
+    "landlordAtPG": true,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5475,
+    "longitude": 77.197,
+    "address": "Near Engineering College, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130861/unistay_rooms/videos/k6ykc1fwb0rkz0hdkyw0.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130861/unistay_rooms/videos/k6ykc1fwb0rkz0hdkyw0.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130862/unistay_rooms/videos/yl3y9nkh6pzv6ffjtber.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130862/unistay_rooms/videos/pp5dgofejwtmve7jgmys.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791130871/unistay_rooms/images/frln5hgoqejfyfvk1esy.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T16:21:01Z"
+  },
+  {
+    "id": "house-cloud-1791130510000-12",
+    "title": "Sunrise Deluxe Balcony Room #12",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 7500,
+    "electricityPerUnit": 8,
+    "priceGroup": "premium",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": true,
+    "waterGeyser": true,
+    "latitude": 28.5415,
+    "longitude": 77.221,
+    "address": "University North Campus, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130510/unistay_rooms/videos/kcrmzyatkhiagntza6uh.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130510/unistay_rooms/videos/kcrmzyatkhiagntza6uh.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130510/unistay_rooms/videos/ran3sn06o5kz835q5lki.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130510/unistay_rooms/videos/lbpkvclmronabyud6wz3.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791130519/unistay_rooms/images/gmzwvlrd9gxvni1nv0bb.jpg"
+    ],
+    "customCategories": [
+      "AC Room",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T16:15:10Z"
+  },
+  {
+    "id": "house-cloud-1791130056000-11",
+    "title": "Scholar's Comfort AC Studio #11",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 6500,
+    "electricityPerUnit": 8,
+    "priceGroup": "standard",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5355,
+    "longitude": 77.203,
+    "address": "Sector 4, Student Enclave, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130056/unistay_rooms/videos/mx4suz02mxlydrgvclpr.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130056/unistay_rooms/videos/mx4suz02mxlydrgvclpr.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130056/unistay_rooms/videos/mx4suz02mxlydrgvclpr.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791130056/unistay_rooms/videos/mx4suz02mxlydrgvclpr.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791130079/unistay_rooms/images/c4zi6aduuewyjgl2qogb.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T16:07:36Z"
+  },
+  {
+    "id": "house-cloud-1791129667000-10",
+    "title": "Apex Elite AC Suite #10",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 8500,
+    "electricityPerUnit": 8,
+    "priceGroup": "premium",
+    "status": "available",
+    "landlordAtPG": true,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": true,
+    "waterGeyser": true,
+    "latitude": 28.5295,
+    "longitude": 77.227,
+    "address": "South Campus Ring Road, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791129667/unistay_rooms/videos/kjxymrgd73to3y57eomp.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791129667/unistay_rooms/videos/kjxymrgd73to3y57eomp.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791129668/unistay_rooms/videos/nxedgjnmdi6v7hnbkq8x.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791129668/unistay_rooms/videos/kb2rwcnu3gp0anpsuzon.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791129686/unistay_rooms/images/lygc9cqbjow7ct6louar.jpg"
+    ],
+    "customCategories": [
+      "AC Room",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T16:01:07Z"
+  },
+  {
+    "id": "house-cloud-1791128425000-9",
+    "title": "Peaceful Study Pod Room #9",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 3600,
+    "electricityPerUnit": 8,
+    "priceGroup": "budget",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5235,
+    "longitude": 77.209,
+    "address": "Sector 14, Quiet Zone, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791128425/unistay_rooms/videos/mmpk5glyjsqw4jyzf8k3.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791128425/unistay_rooms/videos/mmpk5glyjsqw4jyzf8k3.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791128425/unistay_rooms/videos/heaiwuveeyqcijtdkmco.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791128425/unistay_rooms/videos/xxvwws8p1uhrvp1danlh.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791128431/unistay_rooms/images/cv0nw1krzeopqsaxwjab.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T15:40:25Z"
+  },
+  {
+    "id": "house-cloud-1791128004000-8",
+    "title": "Urban Living Independent PG #8",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 7200,
+    "electricityPerUnit": 8,
+    "priceGroup": "premium",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": true,
+    "waterGeyser": true,
+    "latitude": 28.5175,
+    "longitude": 77.191,
+    "address": "Sunrise Heights, Gate 1, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791128004/unistay_rooms/videos/ssarombqr1fqegeiywdm.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791128004/unistay_rooms/videos/ssarombqr1fqegeiywdm.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791128005/unistay_rooms/videos/shehsqgg9vanqz3k2jcj.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791128006/unistay_rooms/videos/dqhjo1fg4o66vpvomijj.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791128031/unistay_rooms/images/qnojc0vigjcypqnyl5s8.jpg"
+    ],
+    "customCategories": [
+      "AC Room",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T15:33:24Z"
+  },
+  {
+    "id": "house-cloud-1791127555000-7",
+    "title": "Campus View Studio Room #7",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 5800,
+    "electricityPerUnit": 8,
+    "priceGroup": "standard",
+    "status": "available",
+    "landlordAtPG": true,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5535,
+    "longitude": 77.215,
+    "address": "Main University Boulevard, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791127555/unistay_rooms/videos/tyhpsexqqi5ez36rkc04.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791127555/unistay_rooms/videos/tyhpsexqqi5ez36rkc04.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791127556/unistay_rooms/videos/ktkbxypenublpvs3c7bi.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791127556/unistay_rooms/videos/etetw7vri0xxilgwx8je.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791127576/unistay_rooms/images/ra4qbs9ryok37rz89vci.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T15:25:55Z"
+  },
+  {
+    "id": "house-cloud-1791127192000-6",
+    "title": "Harmony Student Haven #6",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 4500,
+    "electricityPerUnit": 8,
+    "priceGroup": "standard",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5475,
+    "longitude": 77.197,
+    "address": "Sector 22, Near Market, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791127192/unistay_rooms/videos/vurh6urtrcvxkez7skrs.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791127192/unistay_rooms/videos/vurh6urtrcvxkez7skrs.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791127193/unistay_rooms/videos/hslytepefmdmgnyoziww.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791127193/unistay_rooms/videos/ekj504sam90lnycunikl.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791127213/unistay_rooms/images/gmxpyuchtdzceffrqgku.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T15:19:52Z"
+  },
+  {
+    "id": "house-cloud-1791126736000-5",
+    "title": "Royal Oak AC Residency #5",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 8200,
+    "electricityPerUnit": 8,
+    "priceGroup": "premium",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": true,
+    "waterGeyser": true,
+    "latitude": 28.5415,
+    "longitude": 77.221,
+    "address": "Chitkara Campus Road, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791126736/unistay_rooms/videos/jsssytimuxe1lasypbbk.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791126736/unistay_rooms/videos/jsssytimuxe1lasypbbk.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791126736/unistay_rooms/videos/est40ivalrqdg37gch6k.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791126737/unistay_rooms/videos/bjv8hmihrzs5ehqgmbyb.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791126761/unistay_rooms/images/lhfqsfoggtx9bca1xl6d.jpg"
+    ],
+    "customCategories": [
+      "AC Room",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T15:12:16Z"
+  },
+  {
+    "id": "house-cloud-1791126343000-4",
+    "title": "Metro Edge Independent Room #4",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 5200,
+    "electricityPerUnit": 8,
+    "priceGroup": "standard",
+    "status": "available",
+    "landlordAtPG": true,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5355,
+    "longitude": 77.203,
+    "address": "Law Gate Student Hub, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791126343/unistay_rooms/videos/s6ecj4mcxh0m9v6abkpe.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791126343/unistay_rooms/videos/s6ecj4mcxh0m9v6abkpe.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791126344/unistay_rooms/videos/mf2dosemfku8tvu8l18b.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791126345/unistay_rooms/videos/y4fmnt2t8spp8aaodqi4.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791126375/unistay_rooms/images/bx8asbdehxahdnhmlgt6.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T15:05:43Z"
+  },
+  {
+    "id": "house-cloud-1791125773000-3",
+    "title": "Greenview Budget Single PG #3",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 3800,
+    "electricityPerUnit": 8,
+    "priceGroup": "budget",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5295,
+    "longitude": 77.227,
+    "address": "Near Engineering College, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791125773/unistay_rooms/videos/sd6kbfw3uxuxrnixl6vw.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791125773/unistay_rooms/videos/sd6kbfw3uxuxrnixl6vw.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791125773/unistay_rooms/videos/axvzztwmy2rhfxtnpuc8.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791125773/unistay_rooms/videos/ut4pcnbzxt1vmfmnyond.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791125779/unistay_rooms/images/i7yasnrlmrjogp1nkqkg.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T14:56:13Z"
+  },
+  {
+    "id": "house-cloud-1791123625000-2",
+    "title": "Sunrise Deluxe Balcony Room #2",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 7500,
+    "electricityPerUnit": 8,
+    "priceGroup": "premium",
+    "status": "available",
+    "landlordAtPG": false,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": true,
+    "waterGeyser": true,
+    "latitude": 28.5235,
+    "longitude": 77.209,
+    "address": "University North Campus, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791123625/unistay_rooms/videos/fbrkv5b86llsr9nd179v.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791123625/unistay_rooms/videos/fbrkv5b86llsr9nd179v.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791123625/unistay_rooms/videos/cee0hkokrpl7gr6ty8yv.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791123625/unistay_rooms/videos/kxfeweoohizrm7cl5jgf.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791123631/unistay_rooms/images/yjddsrog0b5xovsio8v9.jpg"
+    ],
+    "customCategories": [
+      "AC Room",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T14:20:25Z"
+  },
+  {
+    "id": "house-cloud-1791123299000-1",
+    "title": "Scholar's Comfort AC Studio #1",
+    "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",
+    "rentAmount": 6500,
+    "electricityPerUnit": 8,
+    "priceGroup": "standard",
+    "status": "available",
+    "landlordAtPG": true,
+    "landlordName": "Verified Property Desk",
+    "landlordPhone": "+91 9041543868",
+    "electricityBackup": true,
+    "acRoom": false,
+    "waterGeyser": true,
+    "latitude": 28.5175,
+    "longitude": 77.191,
+    "address": "Sector 4, Student Enclave, Near Student University Campus",
+    "videoUrl": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791123299/unistay_rooms/videos/lr3guxvwpm0jvon78y14.mp4",
+    "videoTree": {
+      "root": {
+        "id": "sleeping_room",
+        "title": "Sleeping Room",
+        "role": "root",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791123299/unistay_rooms/videos/lr3guxvwpm0jvon78y14.mp4"
+      },
+      "left": {
+        "id": "kitchen",
+        "title": "Kitchen",
+        "role": "left",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791123299/unistay_rooms/videos/doqadaohlkeay7zjnztj.mp4"
+      },
+      "right": {
+        "id": "washing_room",
+        "title": "Washing Room",
+        "role": "right",
+        "url": "https://res.cloudinary.com/zz1bajze/video/upload/ac_none,q_auto/v1791123300/unistay_rooms/videos/xhoqk6qral6yhb0uwx5x.mp4"
+      }
+    },
+    "images": [
+      "https://res.cloudinary.com/zz1bajze/image/upload/v1791123305/unistay_rooms/images/wtyajmvgrmjlijqvftsk.jpg"
+    ],
+    "customCategories": [
+      "Budget Friendly",
+      "Single Room",
+      "Attached Washroom",
+      "Verified Tour"
+    ],
+    "agentId": "user-admin-1",
+    "agentName": "UniStay Housing Desk",
+    "agentPhone": "9041543868",
+    "createdAt": "2026-10-04T14:14:59Z"
+  },
+  {
     "id": "house-cloud-1790007525000-1",
     "title": "Law Gate Executive AC Studio #1",
     "description": "Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.",

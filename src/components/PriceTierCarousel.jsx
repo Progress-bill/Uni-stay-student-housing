@@ -1,59 +1,9 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { useRef, useState, useEffect, useCallback, memo } from 'react';
 import { ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import RoomCard from './RoomCard';
+import { useAuth } from '../context/AuthContext';
 
-export const PRICE_TIERS = [
-  {
-    id: 'tier-5k',
-    title: '₹5k Budget Rooms',
-    rangeLabel: 'Up to ₹5,499/mo',
-    accentDot: 'bg-emerald-500',
-    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    match: (rent) => rent <= 5499
-  },
-  {
-    id: 'tier-6k',
-    title: '₹6k Rooms',
-    rangeLabel: '₹5,500 – ₹6,499/mo',
-    accentDot: 'bg-blue-500',
-    badgeClass: 'bg-blue-50 text-blue-700 border-blue-200',
-    match: (rent) => rent >= 5500 && rent <= 6499
-  },
-  {
-    id: 'tier-7k',
-    title: '₹7k Rooms',
-    rangeLabel: '₹6,500 – ₹7,499/mo',
-    accentDot: 'bg-sky-500',
-    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
-    match: (rent) => rent >= 6500 && rent <= 7499
-  },
-  {
-    id: 'tier-8k',
-    title: '₹8k Rooms',
-    rangeLabel: '₹7,500 – ₹8,499/mo',
-    accentDot: 'bg-indigo-500',
-    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-    match: (rent) => rent >= 7500 && rent <= 8499
-  },
-  {
-    id: 'tier-9k',
-    title: '₹9k Rooms',
-    rangeLabel: '₹8,500 – ₹9,499/mo',
-    accentDot: 'bg-violet-500',
-    badgeClass: 'bg-violet-50 text-violet-700 border-violet-200',
-    match: (rent) => rent >= 8500 && rent <= 9499
-  },
-  {
-    id: 'tier-10k',
-    title: '₹10k Premium Rooms',
-    rangeLabel: '₹9,500+/mo',
-    accentDot: 'bg-amber-500',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
-    match: (rent) => rent >= 9500
-  }
-];
-
-export default function PriceTierCarousel({
+function PriceTierCarousel({
   tier,
   rooms,
   selectedRoomId,
@@ -64,27 +14,46 @@ export default function PriceTierCarousel({
   onUpdateStatus,
   onEditRoom
 }) {
+  const { isAdmin, isAgent } = useAuth();
+  const isStaffCompact = isAdmin || isAgent;
   const trackRef = useRef(null);
+  const rafRef = useRef(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
   const updateScrollButtons = useCallback(() => {
     const el = trackRef.current;
     if (!el) return;
-    setCanScrollLeft(el.scrollLeft > 4);
-    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+    const nextLeft = el.scrollLeft > 4;
+    const nextRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setCanScrollLeft((prev) => (prev === nextLeft ? prev : nextLeft));
+    setCanScrollRight((prev) => (prev === nextRight ? prev : nextRight));
   }, []);
+
+  const handleTrackScroll = useCallback(() => {
+    if (rafRef.current) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      updateScrollButtons();
+    });
+  }, [updateScrollButtons]);
 
   useEffect(() => {
     updateScrollButtons();
-    window.addEventListener('resize', updateScrollButtons);
-    return () => window.removeEventListener('resize', updateScrollButtons);
+    window.addEventListener('resize', updateScrollButtons, { passive: true });
+    return () => {
+      window.removeEventListener('resize', updateScrollButtons);
+      if (rafRef.current) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
   }, [rooms.length, updateScrollButtons]);
 
   const handleScroll = (direction) => {
     const el = trackRef.current;
     if (!el) return;
-    const scrollAmount = 276; // 264px compact desktop card + 12px gap
+    const scrollAmount = isStaffCompact ? 250 : 276;
     el.scrollBy({
       left: direction === 'left' ? -scrollAmount : scrollAmount,
       behavior: 'smooth'
@@ -94,12 +63,17 @@ export default function PriceTierCarousel({
   if (!rooms || rooms.length === 0) return null;
 
   return (
-    <section className="-mx-4 sm:mx-0">
+    <section
+      id={tier.id}
+      className={`scroll-mt-[72px] md:scroll-mt-[92px] -mx-4 sm:mx-0 ${
+        isStaffCompact ? 'py-3 sm:p-4' : 'py-4 sm:p-5'
+      } border-y sm:border sm:rounded-2xl transition-colors ${tier.bandClass}`}
+    >
       {/* Section Header (Per Price Tier) */}
-      <div className="flex items-center justify-between gap-2 px-4 sm:px-0 mb-[10px]">
+      <div className="flex items-center justify-between gap-2 px-4 sm:px-0 mb-3">
         <div className="flex items-center gap-2 min-w-0">
-          <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${tier.accentDot}`} />
-          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight truncate">
+          <span className={`h-2.5 w-2.5 rounded-full shrink-0 ring-4 ring-white/70 dark:ring-white/10 ${tier.accentDot}`} />
+          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-slate-50 tracking-tight truncate">
             {tier.title}
           </h2>
           <span
@@ -107,7 +81,7 @@ export default function PriceTierCarousel({
           >
             {rooms.length} {rooms.length === 1 ? 'room' : 'rooms'}
           </span>
-          <span className="hidden sm:inline text-xs font-medium text-slate-400 whitespace-nowrap">
+          <span className="hidden sm:inline text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
             • {tier.rangeLabel}
           </span>
         </div>
@@ -115,7 +89,7 @@ export default function PriceTierCarousel({
         {/* Right Controls: Mobile "Swipe ->" Hint + Desktop Left/Right Arrows */}
         <div className="flex items-center gap-1.5 shrink-0">
           {rooms.length > 1 && (
-            <span className="md:hidden inline-flex items-center gap-0.5 text-[11px] font-semibold text-slate-400 whitespace-nowrap">
+            <span className="md:hidden inline-flex items-center gap-0.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap">
               <span>Swipe</span>
               <ArrowRight className="w-3 h-3" />
             </span>
@@ -127,7 +101,7 @@ export default function PriceTierCarousel({
               onClick={() => handleScroll('left')}
               disabled={!canScrollLeft}
               aria-label={`Scroll ${tier.title} left`}
-              className="h-8 w-8 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shadow-2xs transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+              className="h-8 w-8 rounded-full border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 dark:border-white/[0.08] dark:bg-[#141D2F] dark:hover:bg-[#1b273e] dark:text-slate-200 flex items-center justify-center shadow-xs transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -136,7 +110,7 @@ export default function PriceTierCarousel({
               onClick={() => handleScroll('right')}
               disabled={!canScrollRight}
               aria-label={`Scroll ${tier.title} right`}
-              className="h-8 w-8 rounded-full border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shadow-2xs transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+              className="h-8 w-8 rounded-full border border-slate-200/90 bg-white hover:bg-slate-50 text-slate-700 dark:border-white/[0.08] dark:bg-[#141D2F] dark:hover:bg-[#1b273e] dark:text-slate-200 flex items-center justify-center shadow-xs transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -144,30 +118,62 @@ export default function PriceTierCarousel({
         </div>
       </div>
 
-      {/* Horizontal Swipeable Room Carousel (Compact & Dense, CSS Scroll Snap + Hidden Scrollbar) */}
-      <div
-        ref={trackRef}
-        onScroll={updateScrollButtons}
-        className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth scrollbar-none pt-1 pb-3 px-4 sm:px-0.5 items-stretch"
-      >
-        {rooms.map((room) => (
+      {/* Horizontal Swipeable Room Carousel with Adaptive Overflow Edge Fade Cues */}
+      <div className="relative">
+        {/* Left Edge Fade Cue (shown when scrolled right) */}
+        {canScrollLeft && (
           <div
-            key={room.id}
-            className="flex-none basis-[76%] max-w-[272px] md:basis-[264px] md:max-w-[264px] snap-start flex"
-          >
-            <RoomCard
-              room={room}
-              isSelected={selectedRoomId === room.id}
-              onWatchVideo={onWatchVideo}
-              onSelectMapPin={onSelectMapPin}
-              onDeleteListing={onDeleteListing}
-              onRequestDeleteListing={onRequestDeleteListing}
-              onUpdateStatus={onUpdateStatus}
-              onEditRoom={onEditRoom}
-            />
-          </div>
-        ))}
+            aria-hidden="true"
+            className="hidden sm:block pointer-events-none absolute inset-y-0 left-0 w-10 z-20 transition-opacity duration-200"
+            style={{
+              background: `linear-gradient(to right, ${tier.fadeVar}, transparent)`
+            }}
+          />
+        )}
+
+        {/* Right Edge Fade Cue (shown when more cards overflow right) */}
+        {canScrollRight && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 sm:w-12 z-20 transition-opacity duration-200"
+            style={{
+              background: `linear-gradient(to left, ${tier.fadeVar}, transparent)`
+            }}
+          />
+        )}
+
+        <div
+          ref={trackRef}
+          onScroll={handleTrackScroll}
+          className={`carousel-track flex ${
+            isStaffCompact ? 'gap-2.5' : 'gap-3'
+          } overflow-x-auto snap-x snap-proximity sm:snap-mandatory scroll-smooth scrollbar-none pt-1.5 pb-2 px-4 sm:px-0.5 items-stretch`}
+        >
+          {rooms.map((room) => (
+            <div
+              key={room.id}
+              className={`flex-none ${
+                isStaffCompact
+                  ? 'basis-[70%] max-w-[244px] md:basis-[240px] md:max-w-[240px]'
+                  : 'basis-[76%] max-w-[272px] md:basis-[264px] md:max-w-[264px]'
+              } snap-start flex`}
+            >
+              <RoomCard
+                room={room}
+                isSelected={selectedRoomId === room.id}
+                onWatchVideo={onWatchVideo}
+                onSelectMapPin={onSelectMapPin}
+                onDeleteListing={onDeleteListing}
+                onRequestDeleteListing={onRequestDeleteListing}
+                onUpdateStatus={onUpdateStatus}
+                onEditRoom={onEditRoom}
+              />
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );
 }
+
+export default memo(PriceTierCarousel);

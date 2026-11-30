@@ -1,90 +1,13 @@
 [
   {
-    "id": "app-1789392967962",
+    "id": "app-1796016081245",
     "fullName": "Murau",
-    "phone": "987654321",
-    "area": "lawgate",
-    "experience": "2",
-    "password": "123",
-    "status": "rejected",
-    "createdAt": "2026-09-14T13:36:07.962Z",
-    "reviewedAt": "2026-10-01T08:51:47.001Z"
-  },
-  {
-    "id": "app-1789392094371",
-    "fullName": "Dollar",
-    "phone": "246810123",
-    "area": "lawgate",
-    "experience": "2",
-    "password": "456",
-    "status": "rejected",
-    "createdAt": "2026-09-14T13:21:34.371Z",
-    "reviewedAt": "2026-10-01T08:53:35.600Z"
-  },
-  {
-    "id": "app-1789392041348",
-    "fullName": "Iccy",
     "phone": "123456789",
-    "area": "Ramamandi",
-    "experience": "2",
-    "password": "123",
-    "status": "rejected",
-    "createdAt": "2026-09-14T13:35:31.000Z",
-    "reviewedAt": "2026-10-01T08:51:48.957Z"
-  },
-  {
-    "id": "app-1789020089816",
-    "fullName": "Murau",
-    "phone": "1234567890",
-    "area": "MVN University",
-    "experience": "5",
-    "password": "Murau@123",
-    "status": "rejected",
-    "createdAt": "2026-09-10T06:01:29.816Z",
-    "reviewedAt": "2026-09-14T08:46:08.466Z"
-  },
-  {
-    "id": "app-1788956436959",
-    "fullName": "Dollar",
-    "phone": "7087941543",
-    "area": "LPU ,CT",
-    "experience": "managing lawgate rooms and Ramamandi side",
-    "password": "Dollar@123",
-    "status": "rejected",
-    "createdAt": "2026-09-09T12:20:36.959Z",
-    "reviewedAt": "2026-09-14T09:14:32.361Z"
-  },
-  {
-    "id": "app-1788947035605",
-    "fullName": "New Phone Agent",
-    "phone": "9812345678",
-    "area": "West Campus",
-    "experience": "5 PGs managed",
-    "password": "password999",
-    "status": "rejected",
-    "createdAt": "2026-09-09T09:43:55.605Z",
-    "reviewedAt": "2026-09-14T08:46:30.919Z"
-  },
-  {
-    "id": "app-101",
-    "fullName": "Priya Sharma",
-    "phone": "+91 98112 23344",
-    "area": "South Extension & Engineering College Vicinity",
-    "experience": "2 years local student housing agent managing 15+ student PG rooms with verified landlords.",
-    "password": "priya123password",
-    "status": "rejected",
-    "createdAt": "2026-09-08T14:30:00.000Z",
-    "reviewedAt": "2026-09-14T08:57:49.749Z"
-  },
-  {
-    "id": "app-102",
-    "fullName": "Rahul Verma",
-    "phone": "+91 98770 01122",
-    "area": "Central University Ring Road",
-    "experience": "Student coordinator helping freshers find verified PGs near main metro line.",
-    "password": "rahul123password",
-    "status": "rejected",
-    "createdAt": "2026-09-09T08:15:00.000Z",
-    "reviewedAt": "2026-09-14T08:57:54.088Z"
+    "area": "lawgate",
+    "experience": "5 pg",
+    "password": "123456",
+    "status": "approved",
+    "createdAt": "2026-11-30T05:21:21.245Z",
+    "reviewedAt": "2026-11-30T05:21:41.221Z"
   }
 ]

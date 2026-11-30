@@ -3,23 +3,28 @@
     "id": "user-admin-1",
     "name": "Main Admin",
     "phone": "9041543868",
-    "password": "admin123",
+    "password": "Progress@0239!",
     "role": "admin",
     "createdAt": "2026-09-01T00:00:00.000Z",
-    "tokenVersion": 7,
-    "sessionToken": "agt_sess_user-admin-1_v7_1790918501350_58m9ul09tupv318kjn07",
-    "lastLoginAt": "2026-10-02T05:21:41.350Z"
+    "tokenVersion": 59,
+    "sessionToken": "agt_sess_user-admin-1_v59_1796016868299_5f59tuy26uy0w541v3tt",
+    "lastLoginAt": "2026-11-30T05:34:28.299Z",
+    "sessionExpiresAt": 1796018668299,
+    "credentialsUpdatedAt": "2026-11-29T18:59:15.047Z"
   },
   {
-    "id": "user-agent-1789392143703",
-    "name": "Dollar",
-    "phone": "246810123",
-    "password": "456",
+    "id": "user-agent-1796016101227",
+    "name": "Murau",
+    "phone": "123456789",
+    "password": "Murau@123",
     "role": "agent",
     "area": "lawgate",
-    "createdAt": "2026-09-14T13:22:23.703Z",
-    "status": "removed",
+    "createdAt": "2026-11-30T05:21:41.228Z",
     "tokenVersion": 5,
-    "removedAt": "2026-10-01T08:53:35.598Z"
+    "sessionExpiresAt": 1796102724642,
+    "lastLoginAt": "2026-11-30T05:25:24.642Z",
+    "credentialsUpdatedAt": "2026-11-30T05:22:29.600Z",
+    "status": "active",
+    "sessionToken": "agt_sess_user-agent-1796016101227_v5_1796016324642_g29gc4ejhcgg90luupuw"
   }
 ]

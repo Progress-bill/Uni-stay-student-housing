@@ -28,9 +28,40 @@ import {
   Edit3,
   Download,
   Upload,
-  GitBranch
+  GitBranch,
+  KeyRound,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import EditRoomModal from './EditRoomModal';
+import CountryPhoneInput from './CountryPhoneInput';
+import ModalPortal from './ModalPortal';
+import { useAdminSession, useSessionCountdown } from '../context/AuthContext';
+
+// Isolated countdown badge so ticking every second NEVER re-renders the entire AdminPanelModal tree
+function AdminSessionTimerBadge() {
+  const remainingMs = useSessionCountdown();
+  if (remainingMs <= 0) return null;
+
+  const totalSeconds = Math.max(0, Math.ceil(remainingMs / 1000));
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  const formatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-mono font-bold border shrink-0 whitespace-nowrap ${
+        remainingMs <= 120000
+          ? 'bg-rose-500/20 text-rose-200 border-rose-400/40 animate-pulse'
+          : 'bg-white/10 text-slate-200 border-white/15'
+      }`}
+      title="Remaining admin session time"
+    >
+      <Clock className="w-2.5 h-2.5 shrink-0" />
+      {formatted}
+    </span>
+  );
+}
 
 export default function AdminPanelModal({ 
   isOpen, 
@@ -39,10 +70,86 @@ export default function AdminPanelModal({
   onUpdateRoomStatus, 
   onRefreshListings 
 }) {
-  if (!isOpen) return null;
+  const {
+    user,
+    token: sessionToken,
+    isAdmin,
+    adminActiveTab: activeTab,
+    setAdminActiveTab: setActiveTab,
+    updateSessionCredentials
+  } = useAdminSession();
 
-  const [activeTab, setActiveTab] = useState('applications'); // 'applications' | 'manage_agents' | 'del_requests' | 'rooms'
   const [editingRoom, setEditingRoom] = useState(null);
+
+  // Admin Credentials (Change Phone Number & Password) widget state
+  const [credCurrentPassword, setCredCurrentPassword] = useState('');
+  const [credNewPhone, setCredNewPhone] = useState(user?.phone || '');
+  const [credNewPassword, setCredNewPassword] = useState('');
+  const [credConfirmPassword, setCredConfirmPassword] = useState('');
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [savingCredentials, setSavingCredentials] = useState(false);
+  const [credError, setCredError] = useState('');
+  const [credSuccess, setCredSuccess] = useState('');
+
+  useEffect(() => {
+    if (user?.phone) {
+      setCredNewPhone(user.phone);
+    }
+  }, [user?.phone]);
+
+  const handleUpdateAdminCredentials = async (e) => {
+    e.preventDefault();
+    setCredError('');
+    setCredSuccess('');
+
+    if (!credCurrentPassword) {
+      setCredError('Please enter your current password to confirm changes.');
+      return;
+    }
+
+    if (credNewPassword && credNewPassword.length < 6) {
+      setCredError('New password must be at least 6 characters long.');
+      return;
+    }
+
+    if (credNewPassword && credNewPassword !== credConfirmPassword) {
+      setCredError('New password and confirmation do not match.');
+      return;
+    }
+
+    setSavingCredentials(true);
+    try {
+      const res = await fetch('/api/admin/credentials', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          currentPassword: credCurrentPassword,
+          newPhone: credNewPhone.trim(),
+          newPassword: credNewPassword || undefined
+        })
+      });
+      const data = await res.json();
+      if (data.success && data.user) {
+        updateSessionCredentials({
+          user: data.user,
+          token: data.token,
+          expiresAt: data.expiresAt
+        });
+        setCredCurrentPassword('');
+        setCredNewPassword('');
+        setCredConfirmPassword('');
+        setCredSuccess(data.message || 'Admin credentials updated successfully!');
+      } else {
+        setCredError(data.message || 'Could not update credentials.');
+      }
+    } catch (err) {
+      console.error('Credential update failed:', err);
+      setCredError('Server connection error. Please try again.');
+    } finally {
+      setSavingCredentials(false);
+    }
+  };
   const [applications, setApplications] = useState([]);
   const [loadingApps, setLoadingApps] = useState(false);
   const [appError, setAppError] = useState('');
@@ -72,12 +179,55 @@ export default function AdminPanelModal({
   const [backupStatusMessage, setBackupStatusMessage] = useState('');
   const [restoringBackup, setRestoringBackup] = useState(false);
 
-  // Download backup JSON file
+  // Agent Credential Change Notifications (flagged to delete previous account records)
+  const [credentialAlerts, setCredentialAlerts] = useState([]);
+  const [alertActionLoading, setAlertActionLoading] = useState(null);
+
+  const fetchCredentialAlerts = async () => {
+    try {
+      const res = await fetch('/api/admin/credential-alerts');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        setCredentialAlerts(data.data);
+      }
+    } catch (err) {
+      console.error('Error fetching credential alerts:', err);
+    }
+  };
+
+  const handleResolveCredentialAlert = async (alertId, action) => {
+    setAlertActionLoading(alertId);
+    try {
+      const res = await fetch(`/api/admin/credential-alerts/${alertId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setCredentialAlerts((prev) =>
+          prev.map((al) => (al.id === alertId ? data.data : al))
+        );
+        if (action === 'delete_previous') {
+          fetchAgents();
+          fetchApplications();
+        }
+      } else {
+        alert(data.message || 'Could not update alert');
+      }
+    } catch (err) {
+      alert('Error resolving alert: ' + err.message);
+    } finally {
+      setAlertActionLoading(null);
+    }
+  };
+
+  // Download backup JSON file (uses this tab's isolated Admin sessionToken)
   const handleDownloadBackup = async () => {
     try {
-      const token = localStorage.getItem('unistay_token');
-      const res = await fetch(`/api/admin/backup-download${token ? `?token=${encodeURIComponent(token)}` : ''}`, {
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      const res = await fetch(`/api/admin/backup-download${sessionToken ? `?token=${encodeURIComponent(sessionToken)}` : ''}`, {
+        headers: sessionToken ? { 'Authorization': `Bearer ${sessionToken}` } : {}
       });
       if (!res.ok) throw new Error('Download failed from server');
       const blob = await res.blob();
@@ -99,12 +249,11 @@ export default function AdminPanelModal({
     setSyncingGithub(true);
     setBackupStatusMessage('');
     try {
-      const token = localStorage.getItem('unistay_token');
       const res = await fetch('/api/admin/sync-github', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          ...(sessionToken ? { 'Authorization': `Bearer ${sessionToken}` } : {})
         }
       });
       const data = await res.json();
@@ -129,12 +278,11 @@ export default function AdminPanelModal({
     try {
       const text = await file.text();
       const json = JSON.parse(text);
-      const token = localStorage.getItem('unistay_token');
       const res = await fetch('/api/admin/backup-restore', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          ...(sessionToken ? { 'Authorization': `Bearer ${sessionToken}` } : {})
         },
         body: JSON.stringify({ listings: Array.isArray(json) ? json : json.listings })
       });
@@ -251,13 +399,25 @@ export default function AdminPanelModal({
   };
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && isAdmin) {
       fetchApplications();
       fetchDeleteRequests();
       fetchAgents();
       fetchCloudinaryUsage();
+      fetchCredentialAlerts();
     }
-  }, [isOpen]);
+  }, [isOpen, isAdmin]);
+
+  // Immediately wipe nested admin sub-modals if session expires or admin access is revoked
+  useEffect(() => {
+    if (!isOpen || !isAdmin) {
+      setEditingRoom(null);
+      setSuspendModalAgent(null);
+      setDeleteConfirmAgent(null);
+    }
+  }, [isOpen, isAdmin]);
+
+  if (!isOpen || !isAdmin) return null;
 
   // Handle Approve or Reject for Agent Application
   const handleApplicationAction = async (appId, action) => {
@@ -446,6 +606,7 @@ export default function AdminPanelModal({
   const activeAgentsCount = agents.filter(a => a.status !== 'suspended').length;
   const suspendedAgentsCount = agents.filter(a => a.status === 'suspended').length;
   const pendingDelReqCount = deleteRequests.filter(r => r.status === 'pending').length;
+  const pendingCredentialAlerts = credentialAlerts.filter(al => al.status === 'pending');
   const availableCount = listings.filter(l => l.status === 'available' || !l.status).length;
   const occupiedCount = listings.filter(l => l.status === 'occupied').length;
 
@@ -462,165 +623,240 @@ export default function AdminPanelModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-6">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-5xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+    <>
+      <ModalPortal
+        isOpen={isOpen && isAdmin}
+        tier="base"
+        onClose={onClose}
+        closeOnEscape={!editingRoom && !suspendModalAgent && !deleteConfirmAgent}
+      >
+        <div
+          style={{ colorScheme: 'light' }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !editingRoom && !suspendModalAgent && !deleteConfirmAgent) {
+              onClose();
+            }
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Main Admin Control Center"
+          className="fixed inset-0 overflow-y-auto overflow-x-hidden bg-slate-950/65 backdrop-blur-xs flex items-start sm:items-center justify-center p-2 sm:p-6 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+        >
+          <div className="bg-white text-slate-900 rounded-2xl sm:rounded-3xl shadow-2xl w-full min-w-0 max-w-5xl my-auto overflow-hidden overflow-x-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
         
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-slate-900 text-white">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 flex items-center justify-center text-slate-950 font-black shadow-md shadow-amber-500/20">
-              <ShieldCheck className="w-6 h-6" />
+        <div className="flex items-center justify-between gap-2 px-3.5 py-3.5 sm:px-6 sm:py-5 border-b border-slate-100 bg-slate-900 text-white min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-500 flex items-center justify-center text-slate-950 font-black shadow-md shadow-amber-500/20 shrink-0">
+              <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-extrabold text-white">Main Admin Control Center</h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-400/30">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <h2 className="text-sm sm:text-base font-extrabold text-white leading-tight truncate">Main Admin Control Center</h2>
+                <span className="px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-400/30 shrink-0 whitespace-nowrap">
                   Super Admin
                 </span>
+                <AdminSessionTimerBadge />
               </div>
-              <p className="text-xs text-slate-400">Manage Landlord contacts, agent requests & room statuses</p>
+              <p className="text-[11px] sm:text-xs text-slate-400 truncate mt-0.5">Manage Landlord contacts, agent requests & room statuses</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors"
+            aria-label="Close Admin Panel"
+            className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer transition-colors shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Quick KPI Stat Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 p-4 bg-slate-50 border-b border-slate-200 text-xs">
-          <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-            <span className="text-slate-500 font-medium">Pending Join Requests</span>
-            <div className="text-lg font-black text-amber-600 flex items-center gap-1.5">
-              <Clock className="w-4 h-4" /> {pendingAppsCount}
+        {/* Quick KPI Stat Strip (Responsive 2 -> 3 -> 5 col grid, clean light cards even in dark mode) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3 p-3 sm:p-4 bg-slate-50 border-b border-slate-200 text-xs min-w-0 max-w-full">
+          <div className="p-2.5 sm:p-3 bg-white rounded-xl border border-slate-200 min-w-0">
+            <span className="text-[11px] sm:text-xs text-slate-500 font-medium block leading-tight truncate">Pending Join Requests</span>
+            <div className="text-base sm:text-lg font-black text-amber-600 flex items-center gap-1.5 mt-0.5">
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> {pendingAppsCount}
             </div>
           </div>
-          <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-            <span className="text-slate-500 font-medium">Registered Agents</span>
-            <div className="text-lg font-black text-indigo-600 flex items-center gap-1.5">
-              <UserCheck className="w-4 h-4" /> {agents.length}
+          <div className="p-2.5 sm:p-3 bg-white rounded-xl border border-slate-200 min-w-0">
+            <span className="text-[11px] sm:text-xs text-slate-500 font-medium block leading-tight truncate">Registered Agents</span>
+            <div className="text-base sm:text-lg font-black text-indigo-600 flex items-center gap-1.5 mt-0.5">
+              <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> {agents.length}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">
+            <div className="text-[10px] text-slate-400 mt-0.5 truncate">
               {activeAgentsCount} active • {suspendedAgentsCount} suspended
             </div>
           </div>
-          <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-            <span className="text-slate-500 font-medium">Pending Delete Req.</span>
-            <div className="text-lg font-black text-rose-600 flex items-center gap-1.5">
-              <Trash2 className="w-4 h-4" /> {pendingDelReqCount}
+          <div className="p-2.5 sm:p-3 bg-white rounded-xl border border-slate-200 min-w-0">
+            <span className="text-[11px] sm:text-xs text-slate-500 font-medium block leading-tight truncate">Pending Delete Req.</span>
+            <div className="text-base sm:text-lg font-black text-rose-600 flex items-center gap-1.5 mt-0.5">
+              <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> {pendingDelReqCount}
             </div>
           </div>
-          <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-            <span className="text-slate-500 font-medium">Available Rooms</span>
-            <div className="text-lg font-black text-emerald-600 flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> {availableCount}
+          <div className="p-2.5 sm:p-3 bg-white rounded-xl border border-slate-200 min-w-0">
+            <span className="text-[11px] sm:text-xs text-slate-500 font-medium block leading-tight truncate">Available Rooms</span>
+            <div className="text-base sm:text-lg font-black text-emerald-600 flex items-center gap-1.5 mt-0.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shrink-0" /> {availableCount}
             </div>
           </div>
-          <div className="p-2.5 bg-white rounded-xl border border-slate-200">
-            <span className="text-slate-500 font-medium">Booked / Occupied</span>
-            <div className="text-lg font-black text-slate-700 flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-slate-500" /> {occupiedCount}
+          <div className="col-span-2 sm:col-span-1 p-2.5 sm:p-3 bg-white rounded-xl border border-slate-200 min-w-0">
+            <span className="text-[11px] sm:text-xs text-slate-500 font-medium block leading-tight truncate">Booked / Occupied</span>
+            <div className="text-base sm:text-lg font-black text-slate-700 flex items-center gap-1.5 mt-0.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-slate-500 shrink-0" /> {occupiedCount}
             </div>
           </div>
         </div>
 
-        {/* Tab Navigation */}
-        <div className="flex border-b border-slate-200 px-6 pt-3 bg-white gap-3 sm:gap-6 overflow-x-auto">
-          <button
-            onClick={() => setActiveTab('applications')}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border-b-2 whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'applications'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Agent Join Requests</span>
-            {pendingAppsCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-red-500 text-white animate-pulse">
-                {pendingAppsCount}
-              </span>
-            )}
-          </button>
+        {/* Horizontally Scrollable Compact Admin Tab Bar / Navigation Pills (Clean white surface) */}
+        <div className="border-b border-slate-200 bg-white min-w-0 max-w-full">
+          <div className="flex flex-nowrap items-center gap-1.5 sm:gap-2 px-3 sm:px-6 py-2.5 overflow-x-auto scrollbar-none carousel-track">
+            <button
+              type="button"
+              onClick={() => setActiveTab('applications')}
+              className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl border shrink-0 whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'applications'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Join Req</span>
+              <span className="hidden sm:inline">Agent Join Requests</span>
+              {pendingAppsCount > 0 && (
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                  activeTab === 'applications'
+                    ? 'bg-white/25 text-white'
+                    : 'bg-red-500 text-white animate-pulse'
+                }`}>
+                  {pendingAppsCount}
+                </span>
+              )}
+            </button>
 
-          <button
-            onClick={() => setActiveTab('manage_agents')}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border-b-2 whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'manage_agents'
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <UserCheck className="w-4 h-4" />
-            <span>Manage Agents</span>
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
-              {agents.length}
-            </span>
-            {suspendedAgentsCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white" title={`${suspendedAgentsCount} suspended`}>
-                {suspendedAgentsCount} suspended
+            <button
+              type="button"
+              onClick={() => setActiveTab('manage_agents')}
+              className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl border shrink-0 whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'manage_agents'
+                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Agents</span>
+              <span className="hidden sm:inline">Manage Agents</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                activeTab === 'manage_agents'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-slate-200/80 text-slate-700'
+              }`}>
+                {agents.length}
               </span>
-            )}
-          </button>
+              {suspendedAgentsCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white leading-none" title={`${suspendedAgentsCount} suspended`}>
+                  {suspendedAgentsCount}<span className="hidden sm:inline"> susp.</span>
+                </span>
+              )}
+              {pendingCredentialAlerts.length > 0 && (
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-600 text-white leading-none animate-pulse"
+                  title={`${pendingCredentialAlerts.length} agent credential change alert(s)`}
+                >
+                  {pendingCredentialAlerts.length} flag
+                </span>
+              )}
+            </button>
 
-          <button
-            onClick={() => setActiveTab('del_requests')}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border-b-2 whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'del_requests'
-                ? 'border-red-600 text-red-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Trash2 className="w-4 h-4" />
-            <span>Listing Deletion Requests</span>
-            {pendingDelReqCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-red-500 text-white animate-pulse">
-                {pendingDelReqCount}
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('del_requests')}
+              className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl border shrink-0 whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'del_requests'
+                  ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Delete Req</span>
+              <span className="hidden sm:inline">Deletion Requests</span>
+              {pendingDelReqCount > 0 && (
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                  activeTab === 'del_requests'
+                    ? 'bg-white/25 text-white'
+                    : 'bg-red-500 text-white animate-pulse'
+                }`}>
+                  {pendingDelReqCount}
+                </span>
+              )}
+            </button>
 
-          <button
-            onClick={() => setActiveTab('rooms')}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border-b-2 whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'rooms'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Home className="w-4 h-4" />
-            <span>Room Status & Landlord Management</span>
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
-              {listings.length}
-            </span>
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('rooms')}
+              className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl border shrink-0 whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'rooms'
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Home className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Rooms</span>
+              <span className="hidden sm:inline">Rooms & Landlords</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                activeTab === 'rooms'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-slate-200/80 text-slate-700'
+              }`}>
+                {listings.length}
+              </span>
+            </button>
 
-          <button
-            onClick={() => setActiveTab('cloudinary')}
-            className={`pb-3 text-xs font-bold uppercase tracking-wider flex items-center gap-2 border-b-2 whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'cloudinary'
-                ? 'border-sky-500 text-sky-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Cloud className="w-4 h-4" />
-            <span>Cloud Storage</span>
-            {cloudinaryUsage ? (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700">
-                {cloudinaryUsage.credits.usage} / {cloudinaryUsage.credits.limit} Credits
-              </span>
-            ) : (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">
-                Cloudinary
-              </span>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('cloudinary')}
+              className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl border shrink-0 whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'cloudinary'
+                  ? 'bg-sky-600 text-white border-sky-600 shadow-xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Cloud className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Cloud</span>
+              <span className="hidden sm:inline">Cloud Storage</span>
+              {cloudinaryUsage ? (
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                  activeTab === 'cloudinary'
+                    ? 'bg-white/25 text-white'
+                    : 'bg-sky-100 text-sky-700'
+                }`}>
+                  {cloudinaryUsage.credits.usage}/{cloudinaryUsage.credits.limit}
+                  <span className="hidden sm:inline"> Credits</span>
+                </span>
+              ) : (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 leading-none">
+                  Cloudinary
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('credentials')}
+              className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl border shrink-0 whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'credentials'
+                  ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Credentials</span>
+              <span className="hidden sm:inline">Admin Credentials</span>
+            </button>
+          </div>
         </div>
 
-        {/* Tab Content */}
-        <div className="p-4 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-h-[65dvh] overflow-y-auto overflow-x-hidden">
+        {/* Tab Content (Explicit clean white surface) */}
+        <div className="bg-white text-slate-900 p-3 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-h-[65dvh] overflow-y-auto overflow-x-hidden min-w-0 max-w-full">
           
           {/* TAB 1: AGENT JOIN REQUESTS */}
           {activeTab === 'applications' && (
@@ -694,44 +930,44 @@ export default function AdminPanelModal({
                         </div>
 
                         {/* Action Buttons for Pending */}
-                        <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 self-start sm:self-center shrink-0">
                           {app.status === 'pending' ? (
                             <>
                               <button
                                 onClick={() => handleApplicationAction(app.id, 'approve')}
                                 disabled={actionInProgress === app.id}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm shadow-emerald-600/30 transition-all cursor-pointer disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm shadow-emerald-600/30 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >
-                                <UserCheck className="w-3.5 h-3.5" />
+                                <UserCheck className="w-3.5 h-3.5 shrink-0" />
                                 <span>Accept Agent</span>
                               </button>
                               <button
                                 onClick={() => handleApplicationAction(app.id, 'reject')}
                                 disabled={actionInProgress === app.id}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs sm:px-3 sm:py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >
-                                <UserX className="w-3.5 h-3.5" />
+                                <UserX className="w-3.5 h-3.5 shrink-0" />
                                 <span>Reject</span>
                               </button>
                             </>
                           ) : app.status === 'approved' ? (
-                            <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
-                              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-3 py-1.5 rounded-xl">
-                                <Check className="w-3.5 h-3.5" /> Account Activated
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1.5 rounded-xl whitespace-nowrap">
+                                <Check className="w-3.5 h-3.5 shrink-0" /> Account Activated
                               </span>
                               <a
                                 href={getAgentApprovalWhatsAppUrl(app)}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs transition-all cursor-pointer whitespace-nowrap"
                                 title="Send approval WhatsApp notification to agent"
                               >
-                                <MessageCircle className="w-3.5 h-3.5" />
+                                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
                                 <span>Send Approval WhatsApp</span>
                               </a>
                             </div>
                           ) : (
-                            <span className="text-xs font-semibold text-slate-500 bg-slate-200 px-2.5 py-1 rounded-xl">
+                            <span className="text-xs font-semibold text-slate-500 bg-slate-200 px-2.5 py-1 rounded-xl whitespace-nowrap">
                               Rejected
                             </span>
                           )}
@@ -747,6 +983,93 @@ export default function AdminPanelModal({
           {/* TAB 2: MANAGE REGISTERED AGENTS */}
           {activeTab === 'manage_agents' && (
             <div className="space-y-4">
+
+              {/* Flagged Agent Credential Changes (Notifies Main Admin to delete previous account records) */}
+              {pendingCredentialAlerts.length > 0 && (
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-3 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-amber-950 font-extrabold text-xs sm:text-sm">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 animate-pulse" />
+                      <span>Agent Credential Change Alerts ({pendingCredentialAlerts.length} Flagged)</span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-rose-600 text-white whitespace-nowrap">
+                      Delete Previous Account Review
+                    </span>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {pendingCredentialAlerts.map((al) => {
+                      const matchedAgent = agents.find((ag) => ag.id === al.agentId);
+                      const isBusy = alertActionLoading === al.id;
+                      return (
+                        <div
+                          key={al.id}
+                          className="p-3 bg-white rounded-xl border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-extrabold text-slate-900">{al.agentName}</span>
+                              {al.changedPhone && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                  Phone Changed
+                                </span>
+                              )}
+                              {al.changedPassword && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                                  Password Changed
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-600 break-words">
+                              Previous Number: <strong className="font-mono text-rose-700">{al.previousPhone}</strong>
+                              {al.changedPhone && (
+                                <>
+                                  {' → '}New Number: <strong className="font-mono text-emerald-700">{al.newPhone}</strong>
+                                </>
+                              )}
+                            </p>
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              Flagged on {new Date(al.createdAt).toLocaleString()}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleResolveCredentialAlert(al.id, 'delete_previous')}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                              title="Purge previous phone/account records and mark alert resolved"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>{isBusy ? 'Cleaning...' : 'Delete Previous Account'}</span>
+                            </button>
+                            {matchedAgent && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setDeleteConfirmAgent(matchedAgent)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap"
+                                title="Permanently delete this agent account"
+                              >
+                                <span>Delete Agent</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleResolveCredentialAlert(al.id, 'dismiss')}
+                              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               
               {/* Header info & filters */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-indigo-50/60 p-4 rounded-2xl border border-indigo-100">
@@ -760,22 +1083,22 @@ export default function AdminPanelModal({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="relative">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                  <div className="relative flex-1 min-w-[130px] sm:flex-none">
                     <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                     <input
                       type="text"
                       placeholder="Search agent..."
                       value={agentSearch}
                       onChange={(e) => setAgentSearch(e.target.value)}
-                      className="pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:border-indigo-500 w-36 sm:w-44"
+                      className="pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:border-indigo-500 w-full sm:w-44"
                     />
                   </div>
                   
                   <select
                     value={agentFilter}
                     onChange={(e) => setAgentFilter(e.target.value)}
-                    className="py-1.5 px-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                    className="py-1.5 px-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer shrink-0"
                   >
                     <option value="all">All ({agents.length})</option>
                     <option value="active">Active ({activeAgentsCount})</option>
@@ -784,7 +1107,7 @@ export default function AdminPanelModal({
 
                   <button
                     onClick={fetchAgents}
-                    className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer hover:bg-white transition-colors"
+                    className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer hover:bg-white transition-colors shrink-0"
                     title="Refresh agents"
                   >
                     <RefreshCw className={`w-4 h-4 ${loadingAgents ? 'animate-spin' : ''}`} />
@@ -1035,31 +1358,31 @@ export default function AdminPanelModal({
                         </div>
 
                         {/* Right: Actions */}
-                        <div className="flex items-center gap-2 self-end md:self-center shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 self-start md:self-center shrink-0">
                           {req.status === 'pending' ? (
                             <>
                               <button
                                 onClick={() => handleDeleteRequestAction(req.id, 'approve')}
                                 disabled={delReqActionInProgress === req.id}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-sm shadow-red-600/30 transition-all cursor-pointer disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold shadow-sm shadow-red-600/30 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-3.5 h-3.5 shrink-0" />
                                 <span>Approve & Delete</span>
                               </button>
                               <button
                                 onClick={() => handleDeleteRequestAction(req.id, 'reject')}
                                 disabled={delReqActionInProgress === req.id}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs sm:px-3 sm:py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >
                                 <span>Reject</span>
                               </button>
                             </>
                           ) : req.status === 'approved' ? (
-                            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-3 py-1.5 rounded-xl">
-                              <Check className="w-3.5 h-3.5" /> Listing Deleted
+                            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-100 px-2.5 py-1.5 rounded-xl whitespace-nowrap">
+                              <Check className="w-3.5 h-3.5 shrink-0" /> Listing Deleted
                             </span>
                           ) : (
-                            <span className="text-xs font-semibold text-slate-500 bg-slate-200 px-2.5 py-1 rounded-xl">
+                            <span className="text-xs font-semibold text-slate-500 bg-slate-200 px-2.5 py-1 rounded-xl whitespace-nowrap">
                               Rejected
                             </span>
                           )}
@@ -1090,10 +1413,10 @@ export default function AdminPanelModal({
                   type="button"
                   onClick={handleReconnectCloudinary}
                   disabled={reconnectingCloud}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-all cursor-pointer shadow-xs shrink-0"
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold transition-all cursor-pointer shadow-xs shrink-0 whitespace-nowrap self-start sm:self-auto"
                   title="Scan Cloudinary and sync all uploaded video tours into database"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${reconnectingCloud ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${reconnectingCloud ? 'animate-spin' : ''}`} />
                   <span>{reconnectingCloud ? 'Syncing...' : 'Sync Cloudinary Videos'}</span>
                 </button>
               </div>
@@ -1209,34 +1532,35 @@ export default function AdminPanelModal({
 
           {/* TAB 5: CLOUDINARY CLOUD STORAGE MONITORING */}
           {activeTab === 'cloudinary' && (
-            <div className="space-y-6">
-              {/* Header Strip with Refresh & Console Link */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-gradient-to-r from-sky-900 via-blue-900 to-indigo-950 text-white rounded-3xl shadow-md border border-sky-800/40">
-                <div className="flex items-center gap-3">
-                  <div className="h-11 w-11 rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 shadow-inner">
-                    <Cloud className="w-6 h-6 animate-pulse" />
+            <div className="space-y-4 sm:space-y-6 min-w-0 max-w-full">
+              {/* Header Strip with Compact Responsive Action Buttons */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 bg-gradient-to-r from-sky-900 via-blue-900 to-indigo-950 text-white rounded-2xl sm:rounded-3xl shadow-md border border-sky-800/40 min-w-0">
+                <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                  <div className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl sm:rounded-2xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300 shadow-inner shrink-0">
+                    <Cloud className="w-5 h-5 sm:w-6 sm:h-6 animate-pulse" />
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-extrabold text-white">Cloudinary Media Storage</h3>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <h3 className="text-xs sm:text-sm font-extrabold text-white leading-tight">Cloudinary Media Storage</h3>
+                      <span className="px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0 whitespace-nowrap">
                         Live Connected
                       </span>
                     </div>
-                    <p className="text-xs text-sky-200">
-                      Cloud Name: <span className="font-mono font-bold text-white">{(cloudinaryUsage?.cloudName && cloudinaryUsage.cloudName !== 'v1iyctik') ? cloudinaryUsage.cloudName : 'zz1bajze'}</span> • Plan: <span className="font-bold text-amber-300">{cloudinaryUsage?.plan || 'Free'} (25 Credits / 25 GB)</span>
+                    <p className="text-[11px] sm:text-xs text-sky-200 mt-0.5 break-words">
+                      Cloud: <span className="font-mono font-bold text-white">{(cloudinaryUsage?.cloudName && cloudinaryUsage.cloudName !== 'v1iyctik') ? cloudinaryUsage.cloudName : 'zz1bajze'}</span> • Plan: <span className="font-bold text-amber-300">{cloudinaryUsage?.plan || 'Free'} (25 Credits / 25 GB)</span>
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 self-start sm:self-center">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end shrink-0">
                   <button
+                    type="button"
                     onClick={fetchCloudinaryUsage}
                     disabled={loadingUsage}
-                    className="px-3.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/20 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                    className="px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold border border-white/20 inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                     title="Fetch latest usage metrics from Cloudinary"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${loadingUsage ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loadingUsage ? 'animate-spin' : ''}`} />
                     <span>Refresh</span>
                   </button>
 
@@ -1244,10 +1568,10 @@ export default function AdminPanelModal({
                     type="button"
                     onClick={handleReconnectCloudinary}
                     disabled={reconnectingCloud}
-                    className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                    className="px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
                     title="Scan Cloudinary and sync all uploaded video tours into database"
                   >
-                    <Database className="w-3.5 h-3.5" />
+                    <Database className="w-3.5 h-3.5 shrink-0" />
                     <span>{reconnectingCloud ? 'Syncing...' : 'Sync Database'}</span>
                   </button>
 
@@ -1255,48 +1579,50 @@ export default function AdminPanelModal({
                     href="https://console.cloudinary.com"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                    className="px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black inline-flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
                   >
                     <span>Open Cloudinary</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                   </a>
                 </div>
               </div>
 
               {/* Cloudinary Database Sync Banner */}
-              <div className="p-4 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl border border-blue-600/40 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="flex items-start gap-3">
-                  <div className="h-10 w-10 rounded-xl bg-blue-600/40 border border-blue-400/40 text-blue-300 flex items-center justify-center shrink-0 shadow-sm mt-0.5 sm:mt-0">
-                    <Database className="w-5 h-5 text-blue-400 animate-pulse" />
+              <div className="p-3.5 sm:p-4 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl border border-blue-600/40 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 min-w-0">
+                <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
+                  <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-blue-600/40 border border-blue-400/40 text-blue-300 flex items-center justify-center shrink-0 shadow-sm mt-0.5 sm:mt-0">
+                    <Database className="w-4 h-4 sm:w-5 sm:h-5 text-blue-400 animate-pulse" />
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-extrabold text-sm text-white">Cloud Database & Media Synchronizer</h4>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <h4 className="font-extrabold text-xs sm:text-sm text-white leading-tight">Cloud Database & Media Synchronizer</h4>
+                      <span className="px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0 whitespace-nowrap">
                         Auto-Persistent
                       </span>
                     </div>
-                    <p className="text-xs text-blue-200/90 leading-relaxed mt-1">
+                    <p className="text-[11px] sm:text-xs text-blue-200/90 leading-relaxed mt-1 break-words">
                       All video walkthroughs and photo assets are securely stored in your Cloudinary cloud (<strong className="text-white">{(cloudinaryUsage?.cloudName && cloudinaryUsage.cloudName !== 'v1iyctik') ? cloudinaryUsage.cloudName : 'zz1bajze'}</strong>). The database is automatically backed up and synced with Cloudinary so your rooms never get lost on server restarts.
                     </p>
                     {reconnectResult && (
-                      <p className="mt-2 text-xs font-bold text-emerald-300 flex items-center gap-1.5 bg-emerald-500/10 py-1 px-2.5 rounded-lg border border-emerald-500/20 w-fit">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        {reconnectResult.message} ({reconnectResult.totalListings} total rooms active)
+                      <p className="mt-2 text-xs font-bold text-emerald-300 flex items-center gap-1.5 bg-emerald-500/10 py-1 px-2.5 rounded-lg border border-emerald-500/20 max-w-full">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span className="break-words">{reconnectResult.message} ({reconnectResult.totalListings} total rooms active)</span>
                       </p>
                     )}
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleReconnectCloudinary}
-                  disabled={reconnectingCloud}
-                  className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 disabled:opacity-50 text-white font-extrabold text-xs shadow-lg shadow-blue-600/30 transition-all cursor-pointer flex items-center gap-2 shrink-0 self-stretch sm:self-auto justify-center"
-                >
-                  <RefreshCw className={`w-4 h-4 ${reconnectingCloud ? 'animate-spin' : ''}`} />
-                  <span>{reconnectingCloud ? 'Scanning & Reconnecting...' : 'Sync & Reconnect All Videos'}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleReconnectCloudinary}
+                    disabled={reconnectingCloud}
+                    className="px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 disabled:opacity-50 text-white font-extrabold shadow-lg shadow-blue-600/30 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${reconnectingCloud ? 'animate-spin' : ''}`} />
+                    <span>{reconnectingCloud ? 'Scanning & Reconnecting...' : 'Sync & Reconnect All Videos'}</span>
+                  </button>
+                </div>
               </div>
 
               {/* Loading State */}
@@ -1309,14 +1635,14 @@ export default function AdminPanelModal({
 
               {/* Error State */}
               {usageError && (
-                <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-700 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div className="p-3 sm:p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-700 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
                     <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-                    <span>{usageError}</span>
+                    <span className="break-words">{usageError}</span>
                   </div>
                   <button
                     onClick={fetchCloudinaryUsage}
-                    className="px-3 py-1 bg-red-600 text-white rounded-lg font-bold text-[11px] hover:bg-red-700 cursor-pointer"
+                    className="px-2.5 py-1.5 bg-red-600 text-white rounded-lg font-bold text-xs hover:bg-red-700 cursor-pointer whitespace-nowrap shrink-0"
                   >
                     Retry
                   </button>
@@ -1326,23 +1652,23 @@ export default function AdminPanelModal({
               {/* Metric KPI Cards */}
               {cloudinaryUsage && (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 min-w-0">
                     {/* Card 1: Total Credits / Quota */}
-                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
-                      <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-                        <span>Total Monthly Credits</span>
-                        <BarChart3 className="w-4 h-4 text-sky-600" />
+                    <div className="p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5 sm:space-y-2 min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-500 font-semibold">
+                        <span className="truncate">Total Credits</span>
+                        <BarChart3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-600 shrink-0" />
                       </div>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-2xl font-black text-slate-900">
+                      <div className="flex items-baseline gap-1 flex-wrap">
+                        <span className="text-lg sm:text-2xl font-black text-slate-900">
                           {cloudinaryUsage.credits.usage.toFixed(2)}
                         </span>
-                        <span className="text-xs font-bold text-slate-400">
-                          / {cloudinaryUsage.credits.limit} Credits
+                        <span className="text-[10px] sm:text-xs font-bold text-slate-400">
+                          / {cloudinaryUsage.credits.limit}
                         </span>
                       </div>
                       {/* Progress bar */}
-                      <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                      <div className="w-full bg-slate-200 h-1.5 sm:h-2 rounded-full overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-500 ${
                             cloudinaryUsage.credits.usedPercent > 80
@@ -1354,79 +1680,79 @@ export default function AdminPanelModal({
                           style={{ width: `${Math.min(cloudinaryUsage.credits.usedPercent, 100)}%` }}
                         />
                       </div>
-                      <p className="text-[11px] text-slate-500 font-medium flex items-center justify-between">
+                      <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium flex flex-wrap items-center justify-between gap-1">
                         <span>Used: <strong>{cloudinaryUsage.credits.usedPercent}%</strong></span>
-                        <span className="text-emerald-700 font-bold">{(cloudinaryUsage.credits.limit - cloudinaryUsage.credits.usage).toFixed(2)} Credits free</span>
+                        <span className="text-emerald-700 font-bold">{(cloudinaryUsage.credits.limit - cloudinaryUsage.credits.usage).toFixed(2)} free</span>
                       </p>
                     </div>
 
                     {/* Card 2: Cloud Storage Used */}
-                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
-                      <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-                        <span>Storage Occupied</span>
-                        <HardDrive className="w-4 h-4 text-blue-600" />
+                    <div className="p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5 sm:space-y-2 min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-500 font-semibold">
+                        <span className="truncate">Storage Used</span>
+                        <HardDrive className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-blue-600 shrink-0" />
                       </div>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-2xl font-black text-blue-700">
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-lg sm:text-2xl font-black text-blue-700">
                           {(cloudinaryUsage.storage.bytes / (1024 * 1024)).toFixed(1)}
                         </span>
-                        <span className="text-xs font-bold text-slate-500">MB</span>
+                        <span className="text-[10px] sm:text-xs font-bold text-slate-500">MB</span>
                       </div>
-                      <p className="text-[11px] text-slate-500 leading-tight">
-                        Permanent cloud storage holding room video walkthroughs and cover photos.
+                      <p className="text-[10px] sm:text-[11px] text-slate-500 leading-tight">
+                        Cloud storage holding room video tours & cover photos.
                       </p>
                     </div>
 
                     {/* Card 3: Bandwidth Delivered */}
-                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
-                      <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-                        <span>Monthly Bandwidth</span>
-                        <Cloud className="w-4 h-4 text-indigo-600" />
+                    <div className="p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5 sm:space-y-2 min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-500 font-semibold">
+                        <span className="truncate">Bandwidth</span>
+                        <Cloud className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-indigo-600 shrink-0" />
                       </div>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-2xl font-black text-indigo-700">
+                      <div className="flex items-baseline gap-1 flex-wrap">
+                        <span className="text-lg sm:text-2xl font-black text-indigo-700">
                           {(cloudinaryUsage.bandwidth.bytes / (1024 * 1024)).toFixed(1)}
                         </span>
-                        <span className="text-xs font-bold text-slate-500">MB Streamed</span>
+                        <span className="text-[10px] sm:text-xs font-bold text-slate-500">MB</span>
                       </div>
-                      <p className="text-[11px] text-slate-500 leading-tight">
-                        Data streamed to students watching room video tours this billing cycle.
+                      <p className="text-[10px] sm:text-[11px] text-slate-500 leading-tight">
+                        Video tour data streamed this billing cycle.
                       </p>
                     </div>
 
                     {/* Card 4: Total Stored Assets */}
-                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2">
-                      <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-                        <span>Total Media Assets</span>
-                        <Database className="w-4 h-4 text-emerald-600" />
+                    <div className="p-3 sm:p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-1.5 sm:space-y-2 min-w-0">
+                      <div className="flex items-center justify-between gap-1 text-[11px] sm:text-xs text-slate-500 font-semibold">
+                        <span className="truncate">Media Assets</span>
+                        <Database className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600 shrink-0" />
                       </div>
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-2xl font-black text-emerald-700">
+                      <div className="flex items-baseline gap-1">
+                        <span className="text-lg sm:text-2xl font-black text-emerald-700">
                           {cloudinaryUsage.resources}
                         </span>
-                        <span className="text-xs font-bold text-slate-500">files</span>
+                        <span className="text-[10px] sm:text-xs font-bold text-slate-500">files</span>
                       </div>
-                      <p className="text-[11px] text-slate-500 leading-tight">
-                        Total videos and images active in your Cloudinary repository.
+                      <p className="text-[10px] sm:text-[11px] text-slate-500 leading-tight">
+                        Active videos & images in Cloudinary.
                       </p>
                     </div>
                   </div>
 
                   {/* Auto-Optimization & Limits Info Box */}
-                  <div className="p-4 bg-emerald-50/80 border border-emerald-200/80 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-emerald-900">
-                    <div className="flex items-start gap-3">
+                  <div className="p-3.5 sm:p-4 bg-emerald-50/80 border border-emerald-200/80 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-emerald-900 min-w-0">
+                    <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
                       <div className="h-8 w-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm mt-0.5 sm:mt-0">
                         <CheckCircle2 className="w-4 h-4" />
                       </div>
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <h4 className="font-extrabold text-emerald-950">Automatic Cloud Storage Cleanup Active</h4>
-                        <p className="text-[11px] text-emerald-800 leading-relaxed mt-0.5">
+                        <p className="text-[11px] text-emerald-800 leading-relaxed mt-0.5 break-words">
                           When you or an authorized agent deletes a room listing, the backend automatically calls the Cloudinary API to permanently purge the video tour and photos, freeing up your free tier quota immediately.
                         </p>
                       </div>
                     </div>
 
-                    <div className="shrink-0 text-right sm:text-right pl-11 sm:pl-0">
+                    <div className="shrink-0 text-left sm:text-right pl-10 sm:pl-0">
                       <span className="font-mono text-[10px] text-emerald-700 block">
                         API Rate Limit: {cloudinaryUsage.rateLimitRemaining} / {cloudinaryUsage.rateLimitAllowed} calls left
                       </span>
@@ -1437,35 +1763,35 @@ export default function AdminPanelModal({
                   </div>
 
                   {/* GitHub & Cloud Database Backup Center */}
-                  <div className="p-5 bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-3xl border border-slate-700/60 shadow-lg space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
-                          <GitBranch className="w-5 h-5" />
+                  <div className="p-3.5 sm:p-5 bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl sm:rounded-3xl border border-slate-700/60 shadow-lg space-y-3.5 sm:space-y-4 min-w-0">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+                      <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                        <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl sm:rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
+                          <GitBranch className="w-4 h-4 sm:w-5 sm:h-5" />
                         </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h4 className="text-sm font-bold text-white">GitHub Repository & Cloud Database Backup</h4>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                            <h4 className="text-xs sm:text-sm font-bold text-white leading-tight">GitHub Repository & Cloud Database Backup</h4>
+                            <span className="px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0 whitespace-nowrap">
                               Active Backup
                             </span>
                           </div>
-                          <p className="text-xs text-slate-300">
-                            Persistent backup file: <span className="font-mono text-amber-300">server/data/listings_backup.json</span> ({listings.length} listings)
+                          <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 break-words">
+                            Backup file: <span className="font-mono text-amber-300 break-all">server/data/listings_backup.json</span> ({listings.length} listings)
                           </p>
                         </div>
                       </div>
 
-                      {/* Action Buttons */}
-                      <div className="flex flex-wrap items-center gap-2">
+                      {/* Compact Responsive Action Buttons */}
+                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end shrink-0">
                         {/* Download JSON Backup */}
                         <button
                           type="button"
                           onClick={handleDownloadBackup}
-                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all border border-slate-600 shadow-xs cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold transition-all border border-slate-600 shadow-xs cursor-pointer whitespace-nowrap"
                           title="Download latest database JSON backup to your computer"
                         >
-                          <Download className="w-3.5 h-3.5 text-sky-400" />
+                          <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                           <span>Download JSON</span>
                         </button>
 
@@ -1474,16 +1800,16 @@ export default function AdminPanelModal({
                           type="button"
                           onClick={handleSyncGithub}
                           disabled={syncingGithub}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-md shadow-indigo-600/30 cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold transition-all shadow-md shadow-indigo-600/30 cursor-pointer whitespace-nowrap"
                           title="Commit & push latest listings_backup.json to GitHub repository"
                         >
-                          <GitBranch className={`w-3.5 h-3.5 ${syncingGithub ? 'animate-spin' : ''}`} />
+                          <GitBranch className={`w-3.5 h-3.5 shrink-0 ${syncingGithub ? 'animate-spin' : ''}`} />
                           <span>{syncingGithub ? 'Syncing GitHub...' : 'Sync to GitHub'}</span>
                         </button>
 
                         {/* Upload & Restore Backup */}
-                        <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all border border-slate-600 shadow-xs cursor-pointer">
-                          <Upload className="w-3.5 h-3.5 text-amber-400" />
+                        <label className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold transition-all border border-slate-600 shadow-xs cursor-pointer whitespace-nowrap">
+                          <Upload className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                           <span>{restoringBackup ? 'Restoring...' : 'Restore JSON'}</span>
                           <input
                             type="file"
@@ -1525,14 +1851,200 @@ export default function AdminPanelModal({
             </div>
           )}
 
+          {/* TAB 6: ADMIN CREDENTIALS (CHANGE PHONE NUMBER & PASSWORD) */}
+          {activeTab === 'credentials' && (
+            <div className="space-y-4 max-w-2xl mx-auto min-w-0">
+              {/* Current Admin Account Banner */}
+              <div className="p-3.5 sm:p-4 bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-2xl border border-slate-700/80 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-10 w-10 rounded-xl bg-amber-400/20 border border-amber-400/40 text-amber-300 flex items-center justify-center shrink-0">
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-extrabold text-white truncate">
+                      Main Admin Login Credentials
+                    </h3>
+                    <p className="text-xs text-slate-300 mt-0.5 truncate">
+                      Active Number: <span className="font-mono font-bold text-amber-300">{user?.phone || 'Not set'}</span>
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 shrink-0 whitespace-nowrap">
+                  Cloud Synced
+                </span>
+              </div>
+
+              {/* Update Phone Number & Password Form Card */}
+              <form
+                onSubmit={handleUpdateAdminCredentials}
+                className="p-4 sm:p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4"
+              >
+                <div className="space-y-1">
+                  <h4 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                    Update Phone Number or Password
+                  </h4>
+                  <p className="text-[11px] sm:text-xs text-slate-500 leading-relaxed">
+                    Change your Main Admin sign-in phone number, set a new password, or update both at once. Other active admin sessions will automatically be logged out for security.
+                  </p>
+                </div>
+
+                {credError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700 flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>{credError}</span>
+                  </div>
+                )}
+
+                {credSuccess && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{credSuccess}</span>
+                  </div>
+                )}
+
+                {/* Current Password (Required) */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Current Password <span className="text-rose-600">*</span>
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <input
+                      type={showCurrentPw ? 'text' : 'password'}
+                      required
+                      value={credCurrentPassword}
+                      onChange={(e) => setCredCurrentPassword(e.target.value)}
+                      placeholder="Enter your current admin password"
+                      className="w-full pl-10 pr-10 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPw((prev) => !prev)}
+                      aria-label={showCurrentPw ? 'Hide current password' : 'Show current password'}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* New Login Phone Number */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Admin Login Phone Number
+                  </label>
+                  <CountryPhoneInput
+                    id="admin-new-phone"
+                    value={credNewPhone}
+                    onChange={setCredNewPhone}
+                    placeholder="Enter new phone number"
+                    required={false}
+                    forceLight={true}
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Leave unchanged if you only want to update your password.
+                  </p>
+                </div>
+
+                {/* New Password + Confirm Password */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      New Password
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <input
+                        type={showNewPw ? 'text' : 'password'}
+                        value={credNewPassword}
+                        onChange={(e) => setCredNewPassword(e.target.value)}
+                        placeholder="Min 6 characters (optional)"
+                        className="w-full pl-10 pr-10 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPw((prev) => !prev)}
+                        aria-label={showNewPw ? 'Hide new password' : 'Show new password'}
+                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-700 cursor-pointer"
+                      >
+                        {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                      Confirm New Password
+                    </label>
+                    <input
+                      type={showNewPw ? 'text' : 'password'}
+                      value={credConfirmPassword}
+                      onChange={(e) => setCredConfirmPassword(e.target.value)}
+                      placeholder="Re-enter new password"
+                      disabled={!credNewPassword}
+                      className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                  </div>
+                </div>
+
+                {/* Actions */}
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200/80">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCredCurrentPassword('');
+                      setCredNewPhone(user?.phone || '');
+                      setCredNewPassword('');
+                      setCredConfirmPassword('');
+                      setCredError('');
+                      setCredSuccess('');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Reset Form
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingCredentials}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 disabled:opacity-50 text-white text-xs sm:text-sm font-bold shadow-md shadow-blue-600/25 transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>{savingCredentials ? 'Saving...' : 'Save Admin Credentials'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
         </div>
 
       </div>
+      </div>
+      </ModalPortal>
 
-      {/* Suspend Agent Modal */}
-      {suspendModalAgent && (
-        <div className="fixed inset-0 z-60 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+      {/* Nested Modal: Suspend Agent (Portal Tier: nested -> sits cleanly above AdminPanelModal without resetting parent) */}
+      <ModalPortal
+        isOpen={Boolean(suspendModalAgent)}
+        tier="nested"
+        onClose={() => setSuspendModalAgent(null)}
+      >
+        {suspendModalAgent && (
+        <div
+          style={{ colorScheme: 'light' }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) setSuspendModalAgent(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Suspend Agent"
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div className="bg-white text-slate-900 rounded-3xl shadow-2xl max-w-md w-full p-6 border border-slate-200 animate-in fade-in zoom-in-95 duration-150 my-auto">
             <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
               <div>
                 <div className="flex items-center gap-2 text-amber-600 font-extrabold text-sm">
@@ -1632,12 +2144,28 @@ export default function AdminPanelModal({
             </form>
           </div>
         </div>
-      )}
+        )}
+      </ModalPortal>
 
-      {/* Delete Confirmation Modal */}
-      {deleteConfirmAgent && (
-        <div className="fixed inset-0 z-60 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-6 border border-slate-200 animate-in fade-in zoom-in-95 duration-150 text-center space-y-3">
+      {/* Nested Modal: Delete Confirmation (Portal Tier: nested -> independent dismiss) */}
+      <ModalPortal
+        isOpen={Boolean(deleteConfirmAgent)}
+        tier="nested"
+        onClose={() => setDeleteConfirmAgent(null)}
+      >
+        {deleteConfirmAgent && (
+        <div
+          style={{ colorScheme: 'light' }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) setDeleteConfirmAgent(null);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Delete Agent"
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div className="bg-white text-slate-900 rounded-3xl shadow-2xl max-w-sm w-full p-6 border border-slate-200 animate-in fade-in zoom-in-95 duration-150 text-center space-y-3 my-auto">
             <div className="h-12 w-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto shadow-inner">
               <AlertOctagon className="w-6 h-6" />
             </div>
@@ -1673,15 +2201,17 @@ export default function AdminPanelModal({
             </div>
           </div>
         </div>
-      )}
+        )}
+      </ModalPortal>
 
-      {/* Edit Room Details Modal */}
+      {/* Nested Modal: Edit Room Details (Portal Tier: nested -> layers cleanly above AdminPanelModal) */}
       {editingRoom && (
         <EditRoomModal
           isOpen={Boolean(editingRoom)}
+          tier="nested"
           room={editingRoom}
           onClose={() => setEditingRoom(null)}
-          onRoomUpdated={(updated) => {
+          onRoomUpdated={() => {
             setEditingRoom(null);
             if (onRefreshListings) {
               onRefreshListings();
@@ -1690,6 +2220,6 @@ export default function AdminPanelModal({
         />
       )}
 
-    </div>
+    </>
   );
 }

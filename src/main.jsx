@@ -12,6 +12,13 @@ ReactDOM.createRoot(document.getElementById('root')).render(
   </React.StrictMode>
 );
 
+// Smoothly transition out the launch splash screen once React has mounted
+if (typeof window !== 'undefined' && typeof window.__ocDismissSplash === 'function') {
+  window.requestAnimationFrame(() => {
+    window.__ocDismissSplash(false);
+  });
+}
+
 // Register Service Worker for Android, iOS, and Desktop PWA installability
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

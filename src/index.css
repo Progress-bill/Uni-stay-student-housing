@@ -1,12 +1,120 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
-/* Mobile viewport & horizontal overflow protection */
+:root {
+  color-scheme: light;
+  --offcampus-canvas: #FAF9F6;
+  --offcampus-surface: #FFFFFF;
+  --offcampus-border: rgba(15, 23, 42, 0.08);
+  --offcampus-nav-bg: rgba(255, 255, 255, 0.85);
+  --offcampus-nav-agent-bg: rgba(240, 249, 255, 0.88);
+  --offcampus-nav-border: rgba(226, 232, 240, 0.85);
+  --offcampus-accent: #2563eb;
+  --offcampus-accent-text: #FFFFFF;
+  --tier-fade-5k: rgba(236, 253, 245, 0.92);
+  --tier-fade-6k: rgba(255, 255, 255, 0.94);
+  --tier-fade-7k: rgba(240, 249, 255, 0.92);
+  --tier-fade-8k: rgba(255, 255, 255, 0.94);
+  --tier-fade-9k: rgba(245, 243, 255, 0.92);
+  --tier-fade-10k: rgba(255, 251, 235, 0.92);
+}
+
+/* Smooth scrolling & sticky-header-aware scroll offset (NO overflow hidden/clip on html/body/#root so position: sticky works reliably) */
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(68px + env(safe-area-inset-top));
+}
+
+@media (min-width: 768px) {
+  html {
+    scroll-padding-top: calc(88px + env(safe-area-inset-top));
+  }
+}
+
 html,
 body,
 #root {
   max-width: 100%;
-  overflow-x: hidden;
   -webkit-text-size-adjust: 100%;
+}
+
+/* Frosted translucent top header surface (Light & Dark Mode, GPU-composited for zero scroll jitter) */
+.offcampus-sticky-header {
+  background-color: var(--offcampus-nav-bg);
+  border-bottom-color: var(--offcampus-nav-border);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  transform: translateZ(0);
+}
+
+.offcampus-sticky-header--agent {
+  background-color: var(--offcampus-nav-agent-bg);
+}
+
+/* Warm high-contrast ambient backdrop for room browsing (Light mode default) */
+.offcampus-ambient-bg {
+  background-color: var(--offcampus-canvas);
+  background-image:
+    radial-gradient(ellipse 85% 420px at 12% 0%, rgba(254, 243, 199, 0.55) 0%, rgba(250, 249, 246, 0) 70%),
+    radial-gradient(ellipse 75% 420px at 88% 0%, rgba(219, 234, 254, 0.55) 0%, rgba(250, 249, 246, 0) 70%);
+}
+
+.offcampus-agent-bg {
+  background-color: #F3F8FE;
+  background-image:
+    radial-gradient(ellipse 80% 420px at 15% 0%, rgba(186, 230, 253, 0.45) 0%, rgba(243, 248, 254, 0) 70%),
+    radial-gradient(ellipse 75% 420px at 85% 0%, rgba(224, 231, 255, 0.45) 0%, rgba(243, 248, 254, 0) 70%);
+}
+
+/* Dark Mode (Initialized from OS prefers-color-scheme and toggled via .dark class) */
+:root.dark {
+  color-scheme: dark;
+  --offcampus-canvas: #0B1120;
+  --offcampus-surface: #141D2F;
+  --offcampus-border: rgba(255, 255, 255, 0.08);
+  --offcampus-nav-bg: rgba(11, 17, 32, 0.85);
+  --offcampus-nav-agent-bg: rgba(11, 17, 32, 0.85);
+  --offcampus-nav-border: rgba(255, 255, 255, 0.08);
+  --offcampus-accent: #10B981;
+  --offcampus-accent-text: #052E16;
+  --tier-fade-5k: rgba(16, 24, 41, 0.94);
+  --tier-fade-6k: rgba(20, 29, 47, 0.94);
+  --tier-fade-7k: rgba(16, 24, 41, 0.94);
+  --tier-fade-8k: rgba(20, 29, 47, 0.94);
+  --tier-fade-9k: rgba(16, 24, 41, 0.94);
+  --tier-fade-10k: rgba(16, 24, 41, 0.94);
+}
+
+:root.dark .offcampus-ambient-bg {
+  background-color: #0B1120;
+  background-image:
+    radial-gradient(ellipse 80% 380px at 14% 0%, rgba(16, 185, 129, 0.08) 0%, rgba(11, 17, 32, 0) 70%),
+    radial-gradient(ellipse 75% 380px at 86% 0%, rgba(56, 189, 248, 0.07) 0%, rgba(11, 17, 32, 0) 70%);
+}
+
+:root.dark .offcampus-agent-bg {
+  background-color: #0B1324;
+  background-image:
+    radial-gradient(ellipse 80% 380px at 14% 0%, rgba(16, 185, 129, 0.1) 0%, rgba(11, 19, 36, 0) 70%),
+    radial-gradient(ellipse 75% 380px at 86% 0%, rgba(14, 165, 233, 0.1) 0%, rgba(11, 19, 36, 0) 70%);
+}
+
+:root.dark ::-webkit-scrollbar-track {
+  background: #0B1120;
+}
+
+:root.dark ::-webkit-scrollbar-thumb {
+  background: #26344d;
+}
+
+:root.dark ::-webkit-scrollbar-thumb:hover {
+  background: #364a6d;
+}
+
+/* Smooth touch carousel track */
+.carousel-track {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
 }
 
 /* Hide scrollbars cleanly on horizontal chip strips */

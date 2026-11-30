@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
   UserPlus, 
@@ -17,6 +17,7 @@ import {
   Clock
 } from 'lucide-react';
 import CountryPhoneInput from './CountryPhoneInput';
+import ModalPortal from './ModalPortal';
 
 export default function BecomeAgentModal({ isOpen, onClose, onApplicationSubmitted }) {
   if (!isOpen) return null;
@@ -33,6 +34,13 @@ export default function BecomeAgentModal({ isOpen, onClose, onApplicationSubmitt
   const [submittedSuccess, setSubmittedSuccess] = useState(false);
   const [copiedDraft, setCopiedDraft] = useState(false);
   const [holdSeconds, setHoldSeconds] = useState(5);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // 5-second hold countdown effect
   useEffect(() => {
@@ -115,12 +123,26 @@ export default function BecomeAgentModal({ isOpen, onClose, onApplicationSubmitt
   const handleCopyDraft = () => {
     navigator.clipboard.writeText(draftMessageText);
     setCopiedDraft(true);
-    setTimeout(() => setCopiedDraft(false), 2500);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedDraft(false), 2500);
   };
 
+  const canDismiss = !(submittedSuccess && holdSeconds > 0);
+
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+    <ModalPortal isOpen={isOpen} tier="base" onClose={resetAndClose} closeOnEscape={canDismiss}>
+      <div
+        style={{ colorScheme: 'light' }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.target === e.currentTarget && canDismiss) resetAndClose();
+        }}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Become a House Agent"
+        className="fixed inset-0 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
+      >
+        <div className="bg-white text-slate-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-auto">
         
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-gradient-to-r from-blue-50/50 to-indigo-50/50">
@@ -368,6 +390,7 @@ export default function BecomeAgentModal({ isOpen, onClose, onApplicationSubmitt
         )}
 
       </div>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }

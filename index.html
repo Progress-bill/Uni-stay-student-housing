@@ -4,10 +4,24 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180.png" />
+    <link rel="preload" as="image" href="/icons/icon-512.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#2563eb" />
+    <meta name="color-scheme" content="light dark" />
+    <meta id="theme-color-meta" name="theme-color" content="#2563eb" />
     <meta name="description" content="Browse verified student PG rooms, interactive GPS locations, and 3-part room tour videos near campus." />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('offcampus-theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = saved === 'dark' || (saved !== 'light' && prefersDark);
+          document.documentElement.classList.toggle('dark', isDark);
+          var meta = document.getElementById('theme-color-meta');
+          if (meta) meta.setAttribute('content', isDark ? '#0B1120' : '#2563eb');
+        } catch (e) {}
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -24,8 +38,262 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+      #offcampus-launch-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom);
+        background-color: #FAF9F6;
+        background-image:
+          radial-gradient(ellipse 80% 55% at 18% 12%, rgba(59, 130, 246, 0.16) 0%, transparent 65%),
+          radial-gradient(ellipse 75% 55% at 84% 88%, rgba(16, 185, 129, 0.15) 0%, transparent 65%),
+          radial-gradient(ellipse 60% 45% at 50% 50%, rgba(254, 243, 199, 0.4) 0%, transparent 72%);
+        transition: opacity 420ms cubic-bezier(0.4, 0, 0.2, 1), transform 420ms cubic-bezier(0.4, 0, 0.2, 1), filter 420ms ease;
+        will-change: opacity, transform;
+      }
+      html.dark #offcampus-launch-splash {
+        background-color: #0B1120;
+        background-image:
+          radial-gradient(ellipse 80% 55% at 20% 15%, rgba(16, 185, 129, 0.18) 0%, transparent 65%),
+          radial-gradient(ellipse 75% 55% at 82% 85%, rgba(56, 189, 248, 0.14) 0%, transparent 65%),
+          radial-gradient(ellipse 55% 45% at 50% 50%, rgba(20, 29, 47, 0.85) 0%, transparent 75%);
+      }
+      #offcampus-launch-splash.splash-exit {
+        opacity: 0;
+        transform: scale(1.045);
+        filter: blur(6px);
+        pointer-events: none;
+      }
+      .oc-splash-ambient-img {
+        position: absolute;
+        inset: -12%;
+        width: 124%;
+        height: 124%;
+        object-fit: cover;
+        opacity: 0.11;
+        filter: blur(28px) saturate(1.25);
+        transform: scale(1.08);
+        animation: ocAmbientDrift 6s ease-in-out infinite alternate;
+        pointer-events: none;
+      }
+      html.dark .oc-splash-ambient-img {
+        opacity: 0.14;
+        filter: blur(32px) saturate(1.35) brightness(0.75);
+      }
+      .oc-splash-card {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding: 28px 32px 24px;
+        border-radius: 32px;
+        background: rgba(255, 255, 255, 0.72);
+        border: 1px solid rgba(226, 232, 240, 0.85);
+        box-shadow: 0 24px 60px -15px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(255, 255, 255, 0.65) inset;
+        -webkit-backdrop-filter: blur(18px);
+        backdrop-filter: blur(18px);
+        animation: ocCardEnter 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      html.dark .oc-splash-card {
+        background: rgba(20, 29, 47, 0.76);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        box-shadow: 0 28px 70px -12px rgba(0, 0, 0, 0.65), 0 0 40px -10px rgba(16, 185, 129, 0.18);
+      }
+      .oc-splash-logo-wrap {
+        position: relative;
+        width: 128px;
+        height: 128px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        animation: ocLogoPop 750ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+      }
+      @media (min-width: 640px) {
+        .oc-splash-logo-wrap {
+          width: 148px;
+          height: 148px;
+        }
+      }
+      .oc-splash-halo {
+        position: absolute;
+        inset: -8px;
+        border-radius: 9999px;
+        background: conic-gradient(from 0deg, #2563eb, #10b981, #38bdf8, #f59e0b, #2563eb);
+        opacity: 0.75;
+        filter: blur(10px);
+        animation: ocHaloSpin 4.5s linear infinite;
+      }
+      html.dark .oc-splash-halo {
+        background: conic-gradient(from 0deg, #10b981, #38bdf8, #34d399, #fbbf24, #10b981);
+        opacity: 0.65;
+      }
+      .oc-splash-logo-ring {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        border-radius: 9999px;
+        padding: 4px;
+        background: linear-gradient(135deg, rgba(255,255,255,0.95), rgba(226,232,240,0.85));
+        box-shadow: 0 14px 34px -8px rgba(15, 23, 42, 0.28);
+        overflow: hidden;
+      }
+      html.dark .oc-splash-logo-ring {
+        background: linear-gradient(135deg, rgba(16,185,129,0.55), rgba(56,189,248,0.35));
+        box-shadow: 0 18px 40px -8px rgba(0, 0, 0, 0.7);
+      }
+      .oc-splash-logo-img {
+        width: 100%;
+        height: 100%;
+        border-radius: 9999px;
+        object-fit: cover;
+        display: block;
+      }
+      .oc-splash-title {
+        margin: 18px 0 0;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+        font-size: clamp(1.75rem, 5vw, 2.25rem);
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 1.05;
+        background: linear-gradient(110deg, #0f172a 20%, #2563eb 48%, #059669 62%, #0f172a 85%);
+        background-size: 220% auto;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: ocTextReveal 650ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both, ocTextShimmer 2.4s ease-in-out 450ms infinite;
+      }
+      html.dark .oc-splash-title {
+        background: linear-gradient(110deg, #f8fafc 20%, #10b981 48%, #38bdf8 62%, #f8fafc 85%);
+        background-size: 220% auto;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .oc-splash-sub {
+        margin: 6px 0 0;
+        font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #64748b;
+        animation: ocTextReveal 650ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both;
+      }
+      html.dark .oc-splash-sub {
+        color: #94a3b8;
+      }
+      .oc-splash-bar {
+        margin-top: 18px;
+        width: 112px;
+        height: 4px;
+        border-radius: 9999px;
+        background: rgba(148, 163, 184, 0.25);
+        overflow: hidden;
+        animation: ocTextReveal 600ms ease 320ms both;
+      }
+      .oc-splash-bar-fill {
+        width: 55%;
+        height: 100%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #2563eb, #10b981);
+        animation: ocBarSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      html.dark .oc-splash-bar-fill {
+        background: linear-gradient(90deg, #10b981, #38bdf8);
+      }
+      @keyframes ocCardEnter {
+        from { opacity: 0; transform: translateY(16px) scale(0.95); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+      @keyframes ocLogoPop {
+        0% { opacity: 0; transform: scale(0.76) rotate(-6deg); }
+        65% { opacity: 1; transform: scale(1.04) rotate(1deg); }
+        100% { opacity: 1; transform: scale(1) rotate(0deg); }
+      }
+      @keyframes ocTextReveal {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      @keyframes ocHaloSpin {
+        to { transform: rotate(360deg); }
+      }
+      @keyframes ocTextShimmer {
+        0% { background-position: 0% center; }
+        100% { background-position: 220% center; }
+      }
+      @keyframes ocBarSlide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(210%); }
+      }
+      @keyframes ocAmbientDrift {
+        from { transform: scale(1.08) translate(0, 0); }
+        to { transform: scale(1.14) translate(-1.5%, 1.5%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .oc-splash-ambient-img, .oc-splash-card, .oc-splash-logo-wrap, .oc-splash-halo, .oc-splash-title, .oc-splash-sub, .oc-splash-bar, .oc-splash-bar-fill {
+          animation: none !important;
+        }
+      }
+    </style>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased overflow-x-hidden font-['Plus_Jakarta_Sans',sans-serif]">
+  <body class="bg-[#FAF9F6] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 antialiased font-['Plus_Jakarta_Sans',sans-serif]">
+    <!-- Full-Viewport Compact High-Quality Launch Screen (Light & Dark Auto-Matched) -->
+    <div id="offcampus-launch-splash" role="status" aria-label="Loading Off-Campus">
+      <img src="/icons/icon-512.png" alt="" aria-hidden="true" class="oc-splash-ambient-img" />
+      <div class="oc-splash-card">
+        <div class="oc-splash-logo-wrap">
+          <div class="oc-splash-halo" aria-hidden="true"></div>
+          <div class="oc-splash-logo-ring">
+            <img
+              src="/icons/icon-512.png"
+              alt="Off-Campus Logo"
+              width="148"
+              height="148"
+              decoding="sync"
+              fetchpriority="high"
+              class="oc-splash-logo-img"
+            />
+          </div>
+        </div>
+        <h1 class="oc-splash-title">Off-Campus</h1>
+        <p class="oc-splash-sub">Student Housing &amp; Video Tours</p>
+        <div class="oc-splash-bar" aria-hidden="true">
+          <div class="oc-splash-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      window.__ocSplashStart = Date.now();
+      window.__ocDismissSplash = function (immediate) {
+        var el = document.getElementById('offcampus-launch-splash');
+        if (!el || el.dataset.dismissing === '1') return;
+        var elapsed = Date.now() - (window.__ocSplashStart || 0);
+        var minDuration = immediate ? 0 : 1100;
+        var wait = Math.max(0, minDuration - elapsed);
+        setTimeout(function () {
+          if (!el || el.dataset.dismissing === '1') return;
+          el.dataset.dismissing = '1';
+          el.classList.add('splash-exit');
+          setTimeout(function () {
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+          }, 440);
+        }, wait);
+      };
+      // Tap anywhere on splash to enter immediately if desired; failsafe auto-dismiss at 3.5s
+      document.getElementById('offcampus-launch-splash')?.addEventListener('click', function () {
+        window.__ocDismissSplash(true);
+      });
+      setTimeout(function () {
+        window.__ocDismissSplash(true);
+      }, 3500);
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

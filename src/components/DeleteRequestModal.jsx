@@ -1,6 +1,7 @@
 ﻿import React, { useState } from 'react';
 import { X, Trash2, AlertTriangle, Send, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import ModalPortal from './ModalPortal';
 
 export default function DeleteRequestModal({ 
   isOpen, 
@@ -63,8 +64,19 @@ export default function DeleteRequestModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200">
+    <ModalPortal isOpen={isOpen && Boolean(room)} tier="base" onClose={handleClose} closeOnEscape={!submitting}>
+      <div
+        style={{ colorScheme: 'light' }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.target === e.currentTarget && !submitting) handleClose();
+        }}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Request Listing Deletion"
+        className="fixed inset-0 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6"
+      >
+        <div className="bg-white text-slate-900 rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-auto">
         
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-red-50/50">
@@ -177,6 +189,7 @@ export default function DeleteRequestModal({
         )}
 
       </div>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }
