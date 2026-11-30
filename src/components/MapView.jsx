@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, memo } from 'react';
 import { 
   MapContainer, 
   TileLayer, 
@@ -125,19 +125,29 @@ const calculateGeodesicDistance = (lat1, lon1, lat2, lon2) => {
   return R * c;
 };
 
-export default function MapView({ 
+function MapView({ 
   rooms = [], 
   selectedRoom, 
   onSelectRoom, 
   onWatchVideo,
   pickerMode = false,
   pickerLocation = null,
-  onLocationSelect = null 
+  onLocationSelect = null,
+  hideSearchWidget = false
 }) {
   // Live User GPS state
   const [userLocation, setUserLocation] = useState(null);
   const [locatingUser, setLocatingUser] = useState(false);
   const [gpsStatusMsg, setGpsStatusMsg] = useState('');
+  const gpsStatusTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (gpsStatusTimerRef.current) {
+        clearTimeout(gpsStatusTimerRef.current);
+      }
+    };
+  }, []);
 
   // Custom Dropped Pin state
   const [pinModeActive, setPinModeActive] = useState(pickerMode);
@@ -201,13 +211,15 @@ export default function MapView({
         setMapCenter([coords.lat, coords.lng]);
         setLocatingUser(false);
         setGpsStatusMsg(`Live GPS Connected (±${coords.accuracy}m)`);
-        setTimeout(() => setGpsStatusMsg(''), 4000);
+        if (gpsStatusTimerRef.current) clearTimeout(gpsStatusTimerRef.current);
+        gpsStatusTimerRef.current = setTimeout(() => setGpsStatusMsg(''), 4000);
       },
       (err) => {
         console.warn('GPS Error:', err);
         setLocatingUser(false);
         setGpsStatusMsg('GPS permission denied or unavailable');
-        setTimeout(() => setGpsStatusMsg(''), 4000);
+        if (gpsStatusTimerRef.current) clearTimeout(gpsStatusTimerRef.current);
+        gpsStatusTimerRef.current = setTimeout(() => setGpsStatusMsg(''), 4000);
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 }
     );
@@ -420,90 +432,92 @@ export default function MapView({
   };
 
   return (
-    <div className="w-full h-full min-h-[400px] relative rounded-2xl overflow-hidden border border-slate-200/90 shadow-lg bg-slate-100 flex flex-col">
+    <div className="isolate z-0 w-full h-full min-h-[400px] relative rounded-2xl overflow-hidden border border-slate-200/90 dark:border-white/[0.1] shadow-lg bg-slate-100 dark:bg-[#0B1120] flex flex-col">
       
-      {/* Top Map Action Bar (Search, GPS Connect, Pin Mode) */}
-      <div className="absolute top-3 left-3 right-3 z-[1000] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pointer-events-none">
+      {/* Top Map Action Bar (Centered Search Bar, Right-Aligned GPS & Pin Controls) */}
+      <div className="absolute top-3 left-3 right-3 z-[1000] flex flex-col md:flex-row items-center md:justify-end gap-2 pointer-events-none">
         
-        {/* Left: Place Search Bar (Non-form container to prevent form submit bubbling) */}
-        <div 
-          role="search"
-          className="pointer-events-auto relative flex flex-col w-full sm:max-w-xs"
-        >
-          <div className="flex items-center bg-white/95 backdrop-blur-md rounded-2xl shadow-md border border-slate-200/90 px-3 py-1.5 w-full">
-            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 mr-2" />
-            <input
-              type="text"
-              placeholder="Search place, college or area..."
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                if (!e.target.value.trim()) {
-                  setSearchResults([]);
-                  setShowSuggestions(false);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
+        {/* Center: Place Search Bar (Properly centered in Map View; hidden on Split Map for Admin/Agent) */}
+        {!hideSearchWidget && (
+          <div 
+            role="search"
+            className="pointer-events-auto relative flex flex-col w-[calc(100%-5.5rem)] max-w-xs md:max-w-[270px] lg:max-w-sm md:absolute md:left-1/2 md:-translate-x-1/2 md:top-0"
+          >
+            <div className="flex items-center bg-white/95 backdrop-blur-md rounded-2xl shadow-md border border-slate-200/90 px-3 py-1.5 w-full">
+              <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 mr-2" />
+              <input
+                type="text"
+                placeholder="Search place, college or area..."
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (!e.target.value.trim()) {
+                    setSearchResults([]);
+                    setShowSuggestions(false);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleSearchPlace(e);
+                  }
+                }}
+                className="w-full text-xs bg-transparent outline-none text-slate-800 placeholder:text-slate-400 font-medium"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSearchResults([]);
+                    setShowSuggestions(false);
+                  }}
+                  className="text-slate-400 hover:text-slate-600 text-xs mr-1 cursor-pointer"
+                >
+                  ×
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   handleSearchPlace(e);
-                }
-              }}
-              className="w-full text-xs bg-transparent outline-none text-slate-800 placeholder:text-slate-400 font-medium"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSearchResults([]);
-                  setShowSuggestions(false);
                 }}
-                className="text-slate-400 hover:text-slate-600 text-xs mr-1 cursor-pointer"
+                disabled={searchingPlace}
+                className="p-1 px-2.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 shrink-0 flex items-center gap-1"
+                title="Search place on map"
               >
-                ×
+                {searchingPlace ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Find'}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                handleSearchPlace(e);
-              }}
-              disabled={searchingPlace}
-              className="p-1 px-2.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 text-xs font-bold transition-all cursor-pointer disabled:opacity-50 shrink-0 flex items-center gap-1"
-              title="Search place on map"
-            >
-              {searchingPlace ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Find'}
-            </button>
-          </div>
-
-          {/* Search Suggestions Dropdown */}
-          {showSuggestions && searchResults.length > 0 && (
-            <div className="absolute top-full left-0 right-0 mt-1 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-[1100] max-h-48 overflow-y-auto divide-y divide-slate-100">
-              {searchResults.map((item, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => handleSelectSearchResult(item)}
-                  className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 flex flex-col gap-0.5 transition-colors cursor-pointer"
-                >
-                  <span className="font-bold text-slate-900 truncate">
-                    {item.formattedAddress || item.displayName.split(',')[0]}
-                  </span>
-                  <span className="text-[10px] text-slate-500 truncate">
-                    {item.displayName}
-                  </span>
-                </button>
-              ))}
             </div>
-          )}
-        </div>
+
+            {/* Search Suggestions Dropdown */}
+            {showSuggestions && searchResults.length > 0 && (
+              <div className="absolute top-full left-0 right-0 mt-1 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-[1100] max-h-48 overflow-y-auto divide-y divide-slate-100">
+                {searchResults.map((item, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleSelectSearchResult(item)}
+                    className="w-full text-left px-3 py-2 text-xs hover:bg-blue-50 flex flex-col gap-0.5 transition-colors cursor-pointer"
+                  >
+                    <span className="font-bold text-slate-900 truncate">
+                      {item.formattedAddress || item.displayName.split(',')[0]}
+                    </span>
+                    <span className="text-[10px] text-slate-500 truncate">
+                      {item.displayName}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Right: GPS Controls */}
-        <div className="pointer-events-auto flex items-center gap-1.5 self-end sm:self-auto">
+        <div className="pointer-events-auto flex items-center gap-1.5 self-end md:self-auto md:ml-auto">
           
           {/* Connect GPS Button */}
           <button
@@ -814,4 +828,6 @@ export default function MapView({
     </div>
   );
 }
+
+export default memo(MapView);
 

@@ -17,8 +17,9 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import ModalPortal from './ModalPortal';
 
-export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) {
+export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated, tier = 'base' }) {
   const { token } = useAuth();
   
   if (!isOpen || !room) return null;
@@ -132,8 +133,19 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
   };
 
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] min-h-[100dvh] overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
-      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-auto">
+    <ModalPortal isOpen={isOpen && Boolean(room)} tier={tier} onClose={onClose}>
+      <div
+        style={{ colorScheme: 'light' }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (e.target === e.currentTarget && !isSubmitting) onClose();
+        }}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Edit Room Details"
+        className="fixed inset-0 h-[100dvh] min-h-[100dvh] overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-6 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-[calc(0.5rem+env(safe-area-inset-bottom))]"
+      >
+        <div className="bg-white text-slate-900 rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-3xl overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-200 my-auto">
         
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-4 sm:py-5 border-b border-slate-100 bg-slate-50/70">
@@ -535,6 +547,7 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated }) 
         </form>
 
       </div>
-    </div>
+      </div>
+    </ModalPortal>
   );
 }

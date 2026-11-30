@@ -59,7 +59,8 @@ export default function CountryPhoneInput({
   onChange,
   required = true,
   placeholder = "98765 43210",
-  id = "phone-input"
+  id = "phone-input",
+  forceLight = false
 }) {
   const [selectedCountry, setSelectedCountry] = useState(COUNTRIES[0]); // India (+91)
   const [isOpen, setIsOpen] = useState(false);
@@ -120,11 +121,15 @@ export default function CountryPhoneInput({
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="shrink-0 inline-flex items-center gap-1.5 py-2.5 px-3 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 transition-colors focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none cursor-pointer"
+          className={`shrink-0 inline-flex items-center gap-1.5 py-2.5 px-3 border rounded-xl text-xs font-bold transition-colors outline-none cursor-pointer ${
+            forceLight
+              ? 'bg-white hover:bg-slate-100 border-slate-200 text-slate-700 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+              : 'bg-slate-50 hover:bg-slate-100 border-slate-200 dark:bg-[#0B1120]/80 dark:hover:bg-[#0B1120] dark:border-white/[0.1] text-slate-700 dark:text-slate-200 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 dark:focus:ring-[#10B981]/25 dark:focus:border-[#10B981]'
+          }`}
           title="Click to select country code"
         >
           <span className="text-base leading-none">{selectedCountry.flag}</span>
-          <span className="font-mono text-slate-900">{selectedCountry.code}</span>
+          <span className={`font-mono ${forceLight ? 'text-slate-900' : 'text-slate-900 dark:text-slate-100'}`}>{selectedCountry.code}</span>
           <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
         </button>
 
@@ -140,17 +145,27 @@ export default function CountryPhoneInput({
             placeholder={placeholder}
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all"
+            className={`w-full pl-10 pr-3.5 py-2.5 border rounded-xl text-sm font-medium outline-none transition-all ${
+              forceLight
+                ? 'bg-white border-slate-200 text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500'
+                : 'bg-slate-50 border-slate-200 text-slate-900 placeholder-slate-400 dark:bg-[#0B1120]/80 dark:border-white/[0.1] dark:text-slate-100 dark:placeholder-slate-500 focus:bg-white focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 dark:focus:bg-[#0B1120] dark:focus:ring-[#10B981]/25 dark:focus:border-[#10B981]'
+            }`}
           />
         </div>
       </div>
 
       {/* Searchable Country Dropdown Panel */}
       {isOpen && (
-        <div className="absolute left-0 top-full mt-1.5 z-50 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className={`absolute left-0 top-full mt-1.5 z-50 w-72 rounded-2xl shadow-xl border overflow-hidden animate-in fade-in zoom-in-95 duration-150 ${
+          forceLight
+            ? 'bg-white border-slate-200'
+            : 'bg-white dark:bg-[#141D2F] dark:shadow-black/60 border-slate-200 dark:border-white/[0.1]'
+        }`}>
           
           {/* Search Input Box */}
-          <div className="p-2.5 border-b border-slate-100 bg-slate-50/80">
+          <div className={`p-2.5 border-b ${
+            forceLight ? 'border-slate-100 bg-slate-50/80' : 'border-slate-100 dark:border-white/[0.08] bg-slate-50/80 dark:bg-[#0B1120]/70'
+          }`}>
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
               <input
@@ -159,13 +174,19 @@ export default function CountryPhoneInput({
                 placeholder="Type country name (e.g. India, UK, USA)..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
+                className={`w-full pl-8 pr-3 py-1.5 border rounded-xl text-xs outline-none ${
+                  forceLight
+                    ? 'bg-white border-slate-200 text-slate-900 placeholder-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20'
+                    : 'bg-white dark:bg-[#141D2F] border-slate-200 dark:border-white/[0.1] text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:focus:border-[#10B981] dark:focus:ring-[#10B981]/25'
+                }`}
               />
             </div>
           </div>
 
           {/* Scrollable Country List */}
-          <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+          <div className={`max-h-56 overflow-y-auto divide-y ${
+            forceLight ? 'divide-slate-100' : 'divide-slate-100 dark:divide-white/[0.06]'
+          }`}>
             {filteredCountries.length === 0 ? (
               <div className="p-4 text-center text-xs text-slate-400">
                 No matching country found
@@ -179,7 +200,9 @@ export default function CountryPhoneInput({
                     type="button"
                     onClick={() => handleSelectCountry(country)}
                     className={`w-full px-3 py-2 text-left flex items-center justify-between text-xs transition-colors cursor-pointer ${
-                      isSelected ? 'bg-blue-50/80 text-blue-900 font-bold' : 'hover:bg-slate-50 text-slate-700'
+                      isSelected
+                        ? (forceLight ? 'bg-blue-50/80 text-blue-900 font-bold' : 'bg-blue-50/80 text-blue-900 dark:bg-[#10B981]/15 dark:text-[#10B981] font-bold')
+                        : (forceLight ? 'hover:bg-slate-50 text-slate-700' : 'hover:bg-slate-50 text-slate-700 dark:text-slate-200 dark:hover:bg-white/[0.06]')
                     }`}
                   >
                     <div className="flex items-center gap-2.5 truncate">
@@ -187,8 +210,8 @@ export default function CountryPhoneInput({
                       <span className="truncate">{country.name}</span>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                      <span className="font-mono text-[11px] text-slate-500 font-semibold">{country.code}</span>
-                      {isSelected && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                      <span className={`font-mono text-[11px] font-semibold ${forceLight ? 'text-slate-500' : 'text-slate-500 dark:text-slate-400'}`}>{country.code}</span>
+                      {isSelected && <Check className={`w-3.5 h-3.5 ${forceLight ? 'text-blue-600' : 'text-blue-600 dark:text-[#10B981]'}`} />}
                     </div>
                   </button>
                 );

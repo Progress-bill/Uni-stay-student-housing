@@ -16,6 +16,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import ModalPortal from './ModalPortal';
 
 const CROSSFADE_MS = 300;
 
@@ -472,6 +473,18 @@ export default function VideoPlayerModal({ room, onClose }) {
     ? (!isUploadedByMainAdmin && Boolean(uploaderWaDigits))
     : true;
 
+  const whatsAppButtonLabel = isAdmin
+    ? `Uploading Agent (${rawUploaderPhone})`
+    : isAgent
+    ? 'Inquire Status'
+    : 'Book Agent';
+
+  const whatsAppButtonTitle = isAdmin
+    ? `WhatsApp Uploading Agent (${room.agentName || 'Agent'}: ${rawUploaderPhone})`
+    : isAgent
+    ? 'Inquire room status with Admin for your client'
+    : 'Book Visit on WhatsApp (+91 9041543868)';
+
   const getWhatsAppUrl = () => {
     let msg = '';
     const sectionName = activeClip?.title || 'Sleeping Room';
@@ -489,13 +502,18 @@ export default function VideoPlayerModal({ room, onClose }) {
   };
 
   return (
-    <>
+    <ModalPortal
+      isOpen={Boolean(room && playlist.length > 0)}
+      tier={isPip ? 'floating' : isCssFullscreen ? 'critical' : 'base'}
+      blockBackground={!isPip}
+      closeOnEscape={false}
+    >
       {/* 1. Compact Screen Exit Button (Pinned Top-Right on tablet/desktop backdrop, safe-area aware) */}
       {!isPip && !isFullscreen && (
         <button
           type="button"
           onClick={handleClose}
-          className="hidden sm:flex fixed top-[calc(1rem+env(safe-area-inset-top))] right-[calc(1rem+env(safe-area-inset-right))] z-[70] h-9 w-9 rounded-full bg-slate-900/95 hover:bg-rose-600 text-white shadow-xl border border-white/20 items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-md"
+          className="hidden sm:flex fixed top-[calc(1rem+env(safe-area-inset-top))] right-[calc(1rem+env(safe-area-inset-right))] z-40 h-9 w-9 rounded-full bg-slate-900/95 hover:bg-rose-600 text-white shadow-xl border border-white/20 items-center justify-center transition-all hover:scale-105 active:scale-95 cursor-pointer backdrop-blur-md"
           title="Exit Video (Esc)"
           aria-label="Exit Video"
         >
@@ -506,12 +524,16 @@ export default function VideoPlayerModal({ room, onClose }) {
       {/* Modal Backdrop (Dynamic mobile viewport height + safe-area insets) */}
       <div 
         onClick={(e) => {
+          e.stopPropagation();
           if (e.target === e.currentTarget && !isPip && !isFullscreen) handleClose();
         }}
-        className={`fixed z-50 transition-all duration-300 ${
+        role={isPip ? 'region' : 'dialog'}
+        aria-modal={!isPip}
+        aria-label={room.title}
+        className={`fixed transition-all duration-300 ${
           isPip
-            ? 'bottom-[calc(1rem+env(safe-area-inset-bottom))] right-3 left-3 sm:left-auto sm:right-6 sm:w-96 max-w-[calc(100vw-1.5rem)] shadow-2xl rounded-2xl overflow-hidden border border-slate-700/50'
-            : 'inset-0 h-[100dvh] min-h-[100dvh] bg-black/95 backdrop-blur-md flex items-center justify-center sm:p-4 md:p-6 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] overflow-y-auto'
+            ? 'z-40 bottom-[calc(1rem+env(safe-area-inset-bottom))] right-3 left-3 sm:left-auto sm:right-6 sm:w-96 max-w-[calc(100vw-1.5rem)] shadow-2xl rounded-2xl overflow-hidden border border-slate-700/50'
+            : 'inset-0 z-30 h-[100dvh] min-h-[100dvh] bg-black/95 backdrop-blur-md flex items-center justify-center sm:p-4 md:p-6 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] overflow-y-auto'
         }`}
       >
         <div 
@@ -764,11 +786,39 @@ export default function VideoPlayerModal({ room, onClose }) {
                 )}
               </div>
             )}
+
+            {/* Fullscreen Bottom-Right Quick Book Agent Bar (Inside stageContainerRef so visible in Native & iOS CSS Fullscreen) */}
+            {isFullscreen && !isPip && shouldShowWhatsAppButton && (
+              <div className="bg-slate-950/95 border-t border-slate-800/80 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-baseline gap-1.5 min-w-0">
+                  <span className="text-sm font-black text-white whitespace-nowrap">
+                    {formatPrice(room.rentAmount)}
+                  </span>
+                  <span className="text-[10px] text-slate-400 whitespace-nowrap">/ mo</span>
+                </div>
+                <a
+                  href={getWhatsAppUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ml-auto inline-flex items-center justify-center gap-1.5 bg-[#10B981] hover:bg-emerald-400 active:scale-95 text-[#052E16] text-xs font-extrabold px-3.5 py-2 rounded-xl shadow-lg shadow-emerald-950/50 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                  title={whatsAppButtonTitle}
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  <span>{whatsAppButtonLabel}</span>
+                </a>
+              </div>
+            )}
           </div>
 
           {/* Compact Video Details Bar */}
           {!isPip && !isFullscreen && (
-            <div className="p-3 sm:p-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-4 bg-slate-900 border-t border-slate-800 space-y-2 shrink-0">
+            <div
+              className={`p-3 sm:p-4 sm:pb-4 bg-slate-900 border-t border-slate-800 space-y-2 shrink-0 ${
+                shouldShowWhatsAppButton
+                  ? 'pb-[calc(4.5rem+env(safe-area-inset-bottom))]'
+                  : 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-baseline gap-1.5">
@@ -796,30 +846,18 @@ export default function VideoPlayerModal({ room, onClose }) {
                   )}
                 </div>
 
-                {/* 4. Compact Action Buttons: WhatsApp (Uploading Agent for Admin, hidden for Admin's own uploads) & Close */}
-                <div className="flex items-center gap-1.5 shrink-0">
+                {/* 4. Desktop/Tablet Inline Action Buttons (Mobile uses the pinned bottom-right Book Agent button) */}
+                <div className="hidden sm:flex items-center gap-1.5 shrink-0">
                   {shouldShowWhatsAppButton && (
                     <a
                       href={getWhatsAppUrl()}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm shadow-emerald-600/30 transition-all cursor-pointer whitespace-nowrap"
-                      title={
-                        isAdmin
-                          ? `WhatsApp Uploading Agent (${room.agentName || 'Agent'}: ${rawUploaderPhone})`
-                          : isAgent
-                          ? 'Inquire room status with Admin for your client'
-                          : 'Book Visit on WhatsApp (+91 9041543868)'
-                      }
+                      className="inline-flex items-center justify-center gap-1.5 bg-[#10B981] hover:bg-emerald-400 text-[#052E16] text-[11px] font-extrabold px-3 py-1.5 rounded-lg shadow-sm shadow-emerald-950/40 transition-all cursor-pointer whitespace-nowrap"
+                      title={whatsAppButtonTitle}
                     >
                       <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {isAdmin
-                          ? `Uploading Agent (${rawUploaderPhone})`
-                          : isAgent
-                          ? 'Inquire Status'
-                          : 'Book Agent'}
-                      </span>
+                      <span>{whatsAppButtonLabel}</span>
                     </a>
                   )}
                   <button
@@ -862,6 +900,20 @@ export default function VideoPlayerModal({ room, onClose }) {
           )}
         </div>
       </div>
-    </>
+
+      {/* Mobile Pinned Bottom-Right Book Agent Button (Always accessible during video playback) */}
+      {!isPip && !isFullscreen && shouldShowWhatsAppButton && (
+        <a
+          href={getWhatsAppUrl()}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="sm:hidden fixed bottom-[calc(0.9rem+env(safe-area-inset-bottom))] right-[calc(0.9rem+env(safe-area-inset-right))] z-50 inline-flex items-center justify-center gap-2 bg-[#10B981] hover:bg-emerald-400 active:scale-95 text-[#052E16] text-xs font-extrabold px-4 py-2.5 rounded-full shadow-xl shadow-emerald-950/60 ring-2 ring-emerald-300/35 transition-all cursor-pointer whitespace-nowrap"
+          title={whatsAppButtonTitle}
+        >
+          <MessageCircle className="w-4 h-4 shrink-0" />
+          <span>{whatsAppButtonLabel}</span>
+        </a>
+      )}
+    </ModalPortal>
   );
 }

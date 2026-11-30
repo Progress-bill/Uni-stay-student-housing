@@ -198,6 +198,7 @@ const listingsBackupFilePath = path.join(dataDir, 'listings_backup.json');
 const usersFilePath = path.join(dataDir, 'users.json');
 const applicationsFilePath = path.join(dataDir, 'agent_applications.json');
 const deleteRequestsFilePath = path.join(dataDir, 'delete_requests.json');
+const credentialAlertsFilePath = path.join(dataDir, 'credential_alerts.json');
 
 const uploadsDir = path.join(__dirname, '..', 'public', 'uploads');
 const videoUploadsDir = path.join(uploadsDir, 'videos');
@@ -695,12 +696,21 @@ const requireAuth = (req, res, next) => {
     }
   }
 
-  // Check if session token matches current active session (version revocation check)
+  // Check if session token matches current active session (version revocation check — scoped strictly to THIS user)
   if (user.sessionToken !== token) {
     return res.status(401).json({
       success: false,
       code: 'SESSION_REVOKED',
-      message: 'Your session was revoked due to an account update or password reset. Please log in again.'
+      message: 'This account was signed in elsewhere or its credentials were updated. Please sign in again.'
+    });
+  }
+
+  // Check canonical server-side session expiry timestamp
+  if (user.sessionExpiresAt && Date.now() >= Number(user.sessionExpiresAt)) {
+    return res.status(401).json({
+      success: false,
+      code: 'SESSION_EXPIRED',
+      message: 'Your session expired. Sign in again to continue.'
     });
   }
 
@@ -863,23 +873,28 @@ app.post('/api/auth/login', (req, res) => {
     }
   }
 
-  // Generate new session token & increment version
+  // Generate new session token, version, and canonical expiry timestamp
   const newVersion = (user.tokenVersion || 0) + 1;
   const sessionToken = generateSessionToken(user.id, newVersion);
+  const adminTtlMs = Number(process.env.ADMIN_SESSION_TTL_MS) || 30 * 60 * 1000; // 30 mins default for Main Admin
+  const agentTtlMs = Number(process.env.AGENT_SESSION_TTL_MS) || 24 * 60 * 60 * 1000; // 24 hrs default for House Agent
+  const sessionExpiresAt = Date.now() + (user.role === 'admin' ? adminTtlMs : agentTtlMs);
 
   user.tokenVersion = newVersion;
   user.sessionToken = sessionToken;
+  user.sessionExpiresAt = sessionExpiresAt;
   user.lastLoginAt = new Date().toISOString();
 
   users[userIndex] = user;
   writeJsonFile(usersFilePath, users);
 
-  // Return user info and session token (without password)
+  // Return user info, session token, and canonical expiresAt (without password)
   const { password: _pw, sessionToken: _tok, ...userInfo } = user;
   res.json({
     success: true,
     message: `Logged in as ${user.role === 'admin' ? 'Main Admin' : 'House Agent'}`,
     token: sessionToken,
+    expiresAt: sessionExpiresAt,
     user: {
       ...userInfo,
       tokenVersion: newVersion
@@ -893,8 +908,364 @@ app.get('/api/auth/verify-session', requireAuth, (req, res) => {
   res.json({
     success: true,
     status: safeUser.status || 'active',
+    expiresAt: req.user.sessionExpiresAt || null,
     user: safeUser
   });
+});
+
+// PATCH /api/admin/credentials (Main Admin self-service phone number & password update)
+app.patch('/api/admin/credentials', requireAuth, (req, res) => {
+  try {
+    if (!req.user || req.user.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only the Main Admin can update admin credentials.'
+      });
+    }
+
+    const { currentPassword, newPhone, newPassword } = req.body || {};
+    if (!currentPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Current password is required to update credentials.'
+      });
+    }
+
+    const users = readJsonFile(usersFilePath);
+    const adminIndex = users.findIndex((u) => u.id === req.user.id && u.role === 'admin');
+    if (adminIndex === -1) {
+      return res.status(404).json({ success: false, message: 'Admin account not found.' });
+    }
+
+    const adminUser = users[adminIndex];
+    if (adminUser.password !== currentPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Current password is incorrect.'
+      });
+    }
+
+    const trimmedPhone = typeof newPhone === 'string' ? newPhone.trim() : '';
+    const trimmedPassword = typeof newPassword === 'string' ? newPassword : '';
+
+    const isChangingPhone = Boolean(trimmedPhone) && !isPhoneMatch(trimmedPhone, adminUser.phone);
+    const isChangingPassword = Boolean(trimmedPassword);
+
+    if (!isChangingPhone && !isChangingPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a new phone number or a new password to update.'
+      });
+    }
+
+    if (isChangingPhone) {
+      const digitsOnly = trimmedPhone.replace(/[^\d]/g, '');
+      if (digitsOnly.length < 8) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please enter a valid phone number (at least 8 digits).'
+        });
+      }
+      const duplicateUser = users.find(
+        (u) => u.id !== adminUser.id && u.status !== 'removed' && isPhoneMatch(u.phone, trimmedPhone)
+      );
+      if (duplicateUser) {
+        return res.status(409).json({
+          success: false,
+          message: 'That phone number is already used by another account.'
+        });
+      }
+      adminUser.phone = trimmedPhone;
+    }
+
+    if (isChangingPassword) {
+      if (trimmedPassword.length < 6) {
+        return res.status(400).json({
+          success: false,
+          message: 'New password must be at least 6 characters long.'
+        });
+      }
+      adminUser.password = trimmedPassword;
+    }
+
+    // Rotate session token & version so stale sessions on other devices are invalidated
+    const newVersion = (adminUser.tokenVersion || 0) + 1;
+    const sessionToken = generateSessionToken(adminUser.id, newVersion);
+    const adminTtlMs = Number(process.env.ADMIN_SESSION_TTL_MS) || 30 * 60 * 1000;
+    const sessionExpiresAt = Date.now() + adminTtlMs;
+
+    adminUser.tokenVersion = newVersion;
+    adminUser.sessionToken = sessionToken;
+    adminUser.sessionExpiresAt = sessionExpiresAt;
+    adminUser.credentialsUpdatedAt = new Date().toISOString();
+
+    users[adminIndex] = adminUser;
+    writeJsonFile(usersFilePath, users);
+
+    const { password: _pw, sessionToken: _tok, ...safeUser } = adminUser;
+    const changedLabel =
+      isChangingPhone && isChangingPassword
+        ? 'Phone number and password'
+        : isChangingPhone
+        ? 'Phone number'
+        : 'Password';
+
+    res.json({
+      success: true,
+      message: `${changedLabel} updated successfully and synced to cloud storage.`,
+      token: sessionToken,
+      expiresAt: sessionExpiresAt,
+      user: {
+        ...safeUser,
+        tokenVersion: newVersion
+      }
+    });
+  } catch (err) {
+    console.error('Error updating admin credentials:', err);
+    res.status(500).json({ success: false, message: 'Failed to update admin credentials.' });
+  }
+});
+
+// PATCH /api/agent/credentials (House Agent self-service phone number & password update + Main Admin flag)
+app.patch('/api/agent/credentials', requireAuth, (req, res) => {
+  try {
+    if (!req.user || req.user.role !== 'agent') {
+      return res.status(403).json({
+        success: false,
+        message: 'Only House Agents can update agent credentials here.'
+      });
+    }
+
+    const { currentPassword, newPhone, newPassword } = req.body || {};
+    if (!currentPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Current password is required to update your credentials.'
+      });
+    }
+
+    const users = readJsonFile(usersFilePath);
+    const agentIndex = users.findIndex((u) => u.id === req.user.id && u.role === 'agent');
+    if (agentIndex === -1) {
+      return res.status(404).json({ success: false, message: 'Agent account not found.' });
+    }
+
+    const agentUser = users[agentIndex];
+    if (agentUser.password !== currentPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Current password is incorrect.'
+      });
+    }
+
+    const trimmedPhone = typeof newPhone === 'string' ? newPhone.trim() : '';
+    const trimmedPassword = typeof newPassword === 'string' ? newPassword : '';
+
+    const previousPhone = agentUser.phone;
+    const isChangingPhone = Boolean(trimmedPhone) && !isPhoneMatch(trimmedPhone, agentUser.phone);
+    const isChangingPassword = Boolean(trimmedPassword);
+
+    if (!isChangingPhone && !isChangingPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Enter a new phone number or a new password to update.'
+      });
+    }
+
+    if (isChangingPhone) {
+      const digitsOnly = trimmedPhone.replace(/[^\d]/g, '');
+      if (digitsOnly.length < 8) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please enter a valid phone number (at least 8 digits).'
+        });
+      }
+      const duplicateUser = users.find(
+        (u) => u.id !== agentUser.id && u.status !== 'removed' && isPhoneMatch(u.phone, trimmedPhone)
+      );
+      if (duplicateUser) {
+        return res.status(409).json({
+          success: false,
+          message: 'That phone number is already registered to another account.'
+        });
+      }
+      agentUser.previousPhones = Array.from(new Set([...(agentUser.previousPhones || []), previousPhone]));
+      agentUser.phone = trimmedPhone;
+    }
+
+    if (isChangingPassword) {
+      if (trimmedPassword.length < 6) {
+        return res.status(400).json({
+          success: false,
+          message: 'New password must be at least 6 characters long.'
+        });
+      }
+      agentUser.password = trimmedPassword;
+    }
+
+    // Rotate ONLY this agent's tokenVersion & sessionToken (revokes duplicate connections on THIS same agent account only)
+    const newVersion = (agentUser.tokenVersion || 0) + 1;
+    const sessionToken = generateSessionToken(agentUser.id, newVersion);
+    const agentTtlMs = Number(process.env.AGENT_SESSION_TTL_MS) || 24 * 60 * 60 * 1000;
+    const sessionExpiresAt = Date.now() + agentTtlMs;
+
+    agentUser.tokenVersion = newVersion;
+    agentUser.sessionToken = sessionToken;
+    agentUser.sessionExpiresAt = sessionExpiresAt;
+    agentUser.credentialsUpdatedAt = new Date().toISOString();
+
+    users[agentIndex] = agentUser;
+    writeJsonFile(usersFilePath, users);
+
+    // Sync updated phone onto listings owned by this agent
+    if (isChangingPhone) {
+      const listings = readJsonFile(listingsFilePath);
+      let listingsUpdated = false;
+      const syncedListings = listings.map((room) => {
+        if (room.agentId === agentUser.id) {
+          listingsUpdated = true;
+          return { ...room, agentPhone: agentUser.phone };
+        }
+        return room;
+      });
+      if (listingsUpdated) {
+        writeJsonFile(listingsFilePath, syncedListings);
+      }
+    }
+
+    // Notify Main Admin & flag previous account credentials for review / cleanup
+    const alerts = readJsonFile(credentialAlertsFilePath);
+    const newAlert = {
+      id: `cred-alert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      agentId: agentUser.id,
+      agentName: agentUser.name || 'House Agent',
+      previousPhone,
+      newPhone: agentUser.phone,
+      changedPhone: isChangingPhone,
+      changedPassword: isChangingPassword,
+      flaggedForOldAccountDeletion: true,
+      status: 'pending',
+      createdAt: new Date().toISOString()
+    };
+    alerts.unshift(newAlert);
+    writeJsonFile(credentialAlertsFilePath, alerts);
+
+    const { password: _pw, sessionToken: _tok, ...safeUser } = agentUser;
+    const changedLabel =
+      isChangingPhone && isChangingPassword
+        ? 'Phone number and password'
+        : isChangingPhone
+        ? 'Phone number'
+        : 'Password';
+
+    res.json({
+      success: true,
+      message: `${changedLabel} updated. Main Admin has been notified to review and delete previous account records.`,
+      token: sessionToken,
+      expiresAt: sessionExpiresAt,
+      user: {
+        ...safeUser,
+        tokenVersion: newVersion
+      },
+      alert: newAlert
+    });
+  } catch (err) {
+    console.error('Error updating agent credentials:', err);
+    res.status(500).json({ success: false, message: 'Failed to update agent credentials.' });
+  }
+});
+
+// GET /api/admin/credential-alerts (Main Admin list of agent phone/password change flags)
+app.get('/api/admin/credential-alerts', requireAdmin, (req, res) => {
+  try {
+    const alerts = readJsonFile(credentialAlertsFilePath);
+    res.json({ success: true, data: alerts });
+  } catch (err) {
+    console.error('Error fetching credential alerts:', err);
+    res.status(500).json({ success: false, message: 'Failed to fetch credential alerts.' });
+  }
+});
+
+// PATCH /api/admin/credential-alerts/:id (Admin cleans up previous account record or dismisses flag)
+app.patch('/api/admin/credential-alerts/:id', requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const { action } = req.body || {}; // 'delete_previous' | 'dismiss'
+    if (!['delete_previous', 'dismiss'].includes(action)) {
+      return res.status(400).json({ success: false, message: 'Invalid action. Use delete_previous or dismiss.' });
+    }
+
+    const alerts = readJsonFile(credentialAlertsFilePath);
+    const alertIndex = alerts.findIndex((a) => a.id === id);
+    if (alertIndex === -1) {
+      return res.status(404).json({ success: false, message: 'Credential alert not found.' });
+    }
+
+    const alert = alerts[alertIndex];
+    let removedRecordsCount = 0;
+
+    if (action === 'delete_previous') {
+      // 1. Remove any stale/duplicate user records tied to the previous phone (never removing admin or the active updated agent account)
+      const users = readJsonFile(usersFilePath);
+      let usersChanged = false;
+      const updatedUsers = users.filter((u) => {
+        if (u.id === alert.agentId || u.role === 'admin') return true;
+        if (alert.previousPhone && isPhoneMatch(u.phone, alert.previousPhone)) {
+          usersChanged = true;
+          removedRecordsCount++;
+          return false;
+        }
+        return true;
+      }).map((u) => {
+        if (u.id === alert.agentId && Array.isArray(u.previousPhones)) {
+          usersChanged = true;
+          return {
+            ...u,
+            previousPhones: u.previousPhones.filter((p) => !isPhoneMatch(p, alert.previousPhone))
+          };
+        }
+        return u;
+      });
+      if (usersChanged) {
+        writeJsonFile(usersFilePath, updatedUsers);
+      }
+
+      // 2. Remove stale application records matching the previous phone number
+      const apps = readJsonFile(applicationsFilePath);
+      const filteredApps = apps.filter((app) => {
+        if (alert.previousPhone && isPhoneMatch(app.phone, alert.previousPhone) && !isPhoneMatch(alert.previousPhone, alert.newPhone)) {
+          removedRecordsCount++;
+          return false;
+        }
+        return true;
+      });
+      if (filteredApps.length !== apps.length) {
+        writeJsonFile(applicationsFilePath, filteredApps);
+      }
+
+      alert.status = 'cleaned';
+      alert.resolvedAt = new Date().toISOString();
+      alert.removedRecordsCount = removedRecordsCount;
+    } else {
+      alert.status = 'dismissed';
+      alert.resolvedAt = new Date().toISOString();
+    }
+
+    alerts[alertIndex] = alert;
+    writeJsonFile(credentialAlertsFilePath, alerts);
+
+    res.json({
+      success: true,
+      message:
+        action === 'delete_previous'
+          ? `Previous account records for ${alert.previousPhone} cleaned up and alert resolved.`
+          : 'Credential change alert dismissed.',
+      data: alert
+    });
+  } catch (err) {
+    console.error('Error resolving credential alert:', err);
+    res.status(500).json({ success: false, message: 'Failed to resolve credential alert.' });
+  }
 });
 
 // GET /api/auth/users
