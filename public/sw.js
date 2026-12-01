@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'offcampus-pwa-v1';
+const CACHE_VERSION = 'offcampus-pwa-v2';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const APP_SHELL_ASSETS = [
   '/',
@@ -8,6 +8,8 @@ const APP_SHELL_ASSETS = [
   '/favicon-64.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-maskable-192.png',
+  '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon-180.png'
 ];
 
@@ -53,18 +55,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests (HTML): network-first with cached app-shell fallback
+  // Navigation requests (HTML): serve cached app shell immediately so PWA launches straight
+  // into the modernized animated launch screen without lingering on the static OS splash,
+  // while silently refreshing the cached HTML in the background.
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put('/index.html', copy)).catch(() => {});
-          }
-          return response;
+      caches.open(STATIC_CACHE).then((cache) =>
+        cache.match('/index.html').then((cached) => {
+          const networkFetch = fetch(request)
+            .then((response) => {
+              if (response && response.ok) {
+                cache.put('/index.html', response.clone()).catch(() => {});
+              }
+              return response;
+            })
+            .catch(() => cached);
+
+          return cached || networkFetch;
         })
-        .catch(() => caches.match('/index.html'))
+      )
     );
     return;
   }

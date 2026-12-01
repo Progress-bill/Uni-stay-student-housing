@@ -1,15 +1,15 @@
 {
   "id": "/",
-  "name": "Off-Campus | Student Housing & Video Tours",
+  "name": "Off-Campus",
   "short_name": "Off-Campus",
   "description": "Browse verified student PG rooms, interactive GPS locations, and 3-part room tour videos near campus.",
-  "start_url": "/?source=pwa",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
   "orientation": "portrait-primary",
-  "background_color": "#FAF9F6",
-  "theme_color": "#2563eb",
+  "background_color": "#0B1120",
+  "theme_color": "#0B1120",
   "categories": ["lifestyle", "utilities", "education"],
   "icons": [
     {
