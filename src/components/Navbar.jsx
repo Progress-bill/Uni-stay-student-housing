@@ -1,28 +1,33 @@
 import React, { useState, useRef, useEffect, memo } from 'react';
-import { 
-  PlusCircle, 
-  Search, 
-  ShieldCheck, 
-  UserPlus, 
-  LogIn, 
-  LogOut, 
+import {
+  PlusCircle,
+  Search,
+  ShieldCheck,
+  UserPlus,
+  LogIn,
+  LogOut,
   Crown,
   Briefcase,
   X,
   Sun,
-  Moon
+  Moon,
+  Compass
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-function Navbar({ 
-  onOpenAddModal, 
-  onOpenAuthModal, 
-  onOpenBecomeAgent, 
+function Navbar({
+  onOpenAddModal,
+  onOpenAuthModal,
+  onOpenBecomeAgent,
   onOpenAdminPanel,
   onOpenAgentDashboard,
   pendingApplicationsCount = 0,
-  searchQuery, 
-  setSearchQuery
+  searchQuery,
+  setSearchQuery,
+  isHomePage = false,
+  isRoomsPage = false,
+  onNavigateHome,
+  onNavigateRooms
 }) {
   const { user, logout, isAdmin, isAgent, isAuthenticated } = useAuth();
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
@@ -34,38 +39,24 @@ function Navbar({
     return false;
   });
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleSystemChange = (e) => {
-      try {
-        const saved = localStorage.getItem('offcampus-theme');
-        if (!saved) {
-          document.documentElement.classList.toggle('dark', e.matches);
-          const meta = document.getElementById('theme-color-meta');
-          if (meta) meta.setAttribute('content', e.matches ? '#0B1120' : '#2563eb');
-          setIsDarkMode(e.matches);
-        }
-      } catch {
-        // ignore storage access errors
-      }
-    };
-    mq.addEventListener('change', handleSystemChange);
-    return () => mq.removeEventListener('change', handleSystemChange);
-  }, []);
-
   const handleToggleTheme = () => {
     const nextDark = !isDarkMode;
     setIsDarkMode(nextDark);
     document.documentElement.classList.toggle('dark', nextDark);
     const meta = document.getElementById('theme-color-meta');
-    if (meta) meta.setAttribute('content', nextDark ? '#0B1120' : '#2563eb');
+    if (meta) meta.setAttribute('content', nextDark ? '#0B1120' : '#FFFFFF');
     try {
       localStorage.setItem('offcampus-theme', nextDark ? 'dark' : 'light');
     } catch {
       // ignore storage access errors
     }
   };
+
+  useEffect(() => {
+    if (isHomePage) {
+      setIsMobileSearchOpen(false);
+    }
+  }, [isHomePage]);
 
   useEffect(() => {
     if (isMobileSearchOpen && mobileSearchInputRef.current) {
@@ -82,144 +73,160 @@ function Navbar({
   };
 
   return (
-    <header
-      className={`sticky top-0 z-30 w-full pt-[env(safe-area-inset-top)] border-b shadow-[0_1px_12px_rgba(15,23,42,0.06)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.45)] transition-colors duration-150 offcampus-sticky-header ${
-        isAgent
-          ? 'offcampus-sticky-header--agent border-sky-200/80 dark:border-sky-400/20'
-          : 'border-slate-200/85 dark:border-white/[0.08]'
-      }`}
-    >
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 py-2.5 md:py-0 md:px-6 lg:px-8 w-full">
-        {/* Single-Row Flex Header (Slim on mobile < 768px, 3-zone desktop bar md+) */}
-        <div className="md:h-20 flex items-center justify-between gap-2 md:gap-4 w-full">
-          
-          {/* LEFT SIDE — Optimized High-Visibility Circular Logo + Full "Off-Campus" Title */}
-          <div className="group flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 md:w-14 md:h-14 rounded-full shrink-0 overflow-hidden shadow-md shadow-blue-900/15 dark:shadow-black/40 ring-1 ring-slate-200/80 dark:ring-white/15 transition-transform duration-200 group-hover:scale-105 bg-white dark:bg-[#141D2F]">
+    <header className="sticky top-0 z-50 w-full pt-[env(safe-area-inset-top)] bg-[#FFFFFF] dark:bg-[#0B1120] border-b border-[#EBEBEB] dark:border-[#1E293B] transition-colors duration-200">
+      <div className="max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8 w-full">
+        {/* Single-Row Solid Sticky Navbar */}
+        <div className="h-16 md:h-[74px] flex items-center justify-between gap-2 md:gap-4 w-full">
+          {/* LEFT SIDE — Off-Campus Logo + VERIFIED PORTAL Badge */}
+          <button
+            type="button"
+            onClick={() => onNavigateHome && onNavigateHome()}
+            aria-label="Off-Campus Home"
+            className="group flex items-center gap-2.5 sm:gap-3 shrink-0 text-left cursor-pointer"
+          >
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full shrink-0 overflow-hidden border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] transition-transform duration-200 group-hover:scale-105">
               <img
                 src="/off-campus-logo.png"
                 alt="Off-Campus Logo"
-                width={56}
-                height={56}
+                width={44}
+                height={44}
                 decoding="async"
                 className="w-full h-full object-cover"
               />
             </div>
             <div className="flex flex-col">
               <div className="flex items-center gap-2">
-                <span className="text-[16px] min-[380px]:text-[17px] sm:text-2xl font-bold sm:font-black tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap leading-none">
+                <span className="text-[17px] sm:text-[21px] font-bold tracking-[-0.02em] text-[#1F2937] dark:text-[#F8FAFC] whitespace-nowrap leading-none">
                   Off-Campus
                 </span>
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/90 dark:bg-[#10B981]/15 dark:text-[#10B981] dark:border-[#10B981]/30 shrink-0 whitespace-nowrap">
-                  <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-[#10B981] shrink-0" />
+                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 text-[12px] leading-tight uppercase font-bold tracking-[0.04em] rounded-full bg-[#ECFDF5] dark:bg-[#064E3B] text-[#00B67A] dark:text-[#34D399] border border-[#00B67A]/30 dark:border-[#00B67A]/40 shrink-0 whitespace-nowrap">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#00B67A] dark:text-[#34D399] shrink-0" />
                   <span>Verified Portal</span>
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium hidden sm:block whitespace-nowrap mt-0.5">
-                Student Housing & Video Tours
+              <p className="text-[11px] text-[#6B7280] dark:text-[#94A3B8] font-medium hidden md:block whitespace-nowrap mt-0.5">
+                Student Housing &amp; Video Tours
               </p>
             </div>
-          </div>
+          </button>
 
-          {/* CENTER ZONE — Desktop Pill Search Bar (md+) */}
-          <div className="hidden md:flex flex-1 max-w-lg mx-4 relative">
-            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400 dark:text-slate-400">
-              <Search className="h-4 w-4" />
+          {/* CENTER ZONE — Solid Pill Search Bar (Shown on /rooms; HomePage has Hero Search) */}
+          {!isHomePage && (
+            <div className="hidden md:flex flex-1 max-w-md mx-3 relative">
+              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-[#6B7280] dark:text-[#94A3B8]">
+                <Search className="h-4 w-4" />
+              </div>
+              <input
+                type="text"
+                placeholder="Search by college, metro, room type..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full rounded-full text-sm pl-10 pr-9 py-2 bg-[#F9FAFB] dark:bg-[#141D2F] focus:bg-[#FFFFFF] dark:focus:bg-[#182235] border border-[#EBEBEB] dark:border-[#1E293B] focus:border-[#1F2937] dark:focus:border-[#00B67A] outline-none text-[#1F2937] dark:text-[#F8FAFC] placeholder-[#6B7280] dark:placeholder-[#94A3B8] transition-colors"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  title="Clear search"
+                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[#6B7280] dark:text-[#94A3B8] hover:text-[#1F2937] dark:hover:text-[#F8FAFC] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
             </div>
-            <input
-              type="text"
-              placeholder="Search by college, metro, room type..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-full text-sm pl-11 pr-10 py-2.5 bg-slate-100/80 hover:bg-slate-100 focus:bg-white border border-slate-200/90 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:bg-[#141D2F] dark:hover:bg-[#19243A] dark:focus:bg-[#19243A] dark:border-white/[0.08] dark:focus:border-[#10B981] dark:focus:ring-[#10B981]/25 shadow-inner transition-all outline-none text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400"
-            />
-            {searchQuery && (
+          )}
+
+          {/* RIGHT SIDE — Route-Aware Controls */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Explore Rooms — Shown ONLY on non-homepage, non-rooms pages */}
+            {!isHomePage && !isRoomsPage && (
+              <a
+                href="/rooms"
+                onClick={(e) => {
+                  if (onNavigateRooms) {
+                    e.preventDefault();
+                    onNavigateRooms({});
+                  }
+                }}
+                title="Explore Rooms"
+                aria-label="Explore Rooms"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 md:px-4 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] text-xs lg:text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Compass className="w-4 h-4 text-[#00B67A] dark:text-[#34D399] shrink-0" />
+                <span className="hidden min-[440px]:inline">Explore Rooms</span>
+              </a>
+            )}
+
+            {/* Mobile Search Toggle (non-homepage only) */}
+            {!isHomePage && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
-                title="Clear search"
-                className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer transition-colors"
+                onClick={() => setIsMobileSearchOpen((prev) => !prev)}
+                aria-label={isMobileSearchOpen ? 'Close search' : 'Search rooms'}
+                aria-expanded={isMobileSearchOpen}
+                title="Search rooms"
+                className="md:hidden relative w-9 h-9 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] flex items-center justify-center transition-colors cursor-pointer shrink-0"
               >
-                <X className="h-4 w-4" />
+                {isMobileSearchOpen ? (
+                  <X className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Search className="w-4 h-4 shrink-0" />
+                )}
+                {!isMobileSearchOpen && searchQuery && (
+                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#ED3A56]" />
+                )}
               </button>
             )}
-          </div>
 
-          {/* RIGHT SIDE — Uniform Compact Icon Squares on Mobile, Expanded Controls on Desktop */}
-          <div className="flex items-center gap-1.5 sm:gap-2 md:gap-2.5 shrink-0">
-            
-            {/* 1. Search Button (Mobile < md — Neutral Rounded Square) */}
-            <button
-              type="button"
-              onClick={() => setIsMobileSearchOpen((prev) => !prev)}
-              aria-label={isMobileSearchOpen ? 'Close search' : 'Search rooms'}
-              aria-expanded={isMobileSearchOpen}
-              title="Search rooms"
-              className={`md:hidden relative w-[34px] h-[34px] min-[380px]:w-[38px] min-[380px]:h-[38px] rounded-[10px] border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
-                isMobileSearchOpen || searchQuery
-                  ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-[#10B981]/20 dark:text-[#10B981] dark:border-[#10B981]/35'
-                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200 dark:bg-[#141D2F] dark:hover:bg-[#1b273e] dark:text-slate-200 dark:border-white/[0.08]'
-              }`}
-            >
-              {isMobileSearchOpen ? (
-                <X className="w-[17px] h-[17px] shrink-0" />
-              ) : (
-                <Search className="w-[17px] h-[17px] shrink-0" />
-              )}
-              {!isMobileSearchOpen && searchQuery && (
-                <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-blue-600 dark:bg-[#10B981]" />
-              )}
-            </button>
-
-            {/* Authenticated Agent Dashboard Button (Compact square on mobile, glowing pill on desktop) */}
-            {isAuthenticated && isAgent && (
+            {/* Authenticated Agent Dashboard (hidden on homepage) */}
+            {!isHomePage && isAuthenticated && isAgent && (
               <button
                 type="button"
                 onClick={onOpenAgentDashboard}
-                title={`Agent Dashboard (${user?.name || 'Agent'}) — Change Number & Password`}
+                title={`Agent Dashboard (${user?.name || 'Agent'})`}
                 aria-label="Agent Dashboard"
-                className="relative w-[34px] h-[34px] min-[380px]:w-[38px] min-[380px]:h-[38px] md:w-auto md:h-auto md:px-3 md:py-2 rounded-[10px] md:rounded-xl border border-sky-300/90 bg-sky-50 hover:bg-sky-100 text-sky-900 dark:border-[#10B981]/35 dark:bg-[#10B981]/15 dark:hover:bg-[#10B981]/25 dark:text-emerald-300 flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-9 md:w-auto md:px-3.5 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#F9FAFB] dark:bg-[#141D2F] hover:bg-[#F3F4F6] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <Briefcase className="w-[17px] h-[17px] md:w-4 md:h-4 text-sky-600 dark:text-[#10B981] shrink-0" />
+                <Briefcase className="w-4 h-4 text-[#00B67A] dark:text-[#34D399] shrink-0" />
                 <span className="sr-only md:not-sr-only md:inline text-xs lg:text-sm font-semibold max-w-[116px] truncate">
                   Agent Dashboard
                 </span>
               </button>
             )}
 
-            {/* 2. Stylish Compact Dark / Light Mode Toggle (Beside Become Agent & Sign In) */}
+            {/* Theme Toggle — Always visible on every route (sole right-side button on Homepage "/") */}
             <button
               type="button"
               onClick={handleToggleTheme}
               aria-label={isDarkMode ? 'Switch to light mode' : 'Switch to dark mode'}
               aria-pressed={isDarkMode}
               title={isDarkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="group relative w-[34px] h-[34px] min-[380px]:w-[38px] min-[380px]:h-[38px] md:w-9 md:h-9 rounded-[10px] md:rounded-xl border border-slate-200/90 bg-gradient-to-b from-white to-slate-50 hover:from-indigo-50 hover:to-blue-50 hover:border-indigo-200/90 text-slate-700 hover:text-indigo-700 dark:border-white/[0.1] dark:from-[#182338] dark:to-[#141D2F] dark:hover:from-[#1f2d47] dark:hover:to-[#182338] dark:hover:border-[#10B981]/40 dark:text-amber-300 shadow-2xs flex items-center justify-center transition-all duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 dark:focus-visible:ring-[#10B981]/50 cursor-pointer shrink-0 overflow-hidden"
+              className="w-9 h-9 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#FBBF24] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             >
               <span className="sr-only">{isDarkMode ? 'Light mode' : 'Dark mode'}</span>
               {isDarkMode ? (
-                <Sun className="w-[17px] h-[17px] text-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.45)] transition-transform duration-300 group-hover:rotate-45 shrink-0" />
+                <Sun className="w-4 h-4 text-[#FBBF24] shrink-0" />
               ) : (
-                <Moon className="w-[17px] h-[17px] text-indigo-600 transition-transform duration-300 group-hover:-rotate-12 shrink-0" />
+                <Moon className="w-4 h-4 text-[#1F2937] shrink-0" />
               )}
             </button>
 
-            {/* 3. Be Agent / Partner Button (or Admin Dashboard when Admin) — Soft-Tinted Rounded Square */}
-            {isAdmin ? (
+            {/* Admin Dashboard OR Become an Agent (hidden on homepage) */}
+            {!isHomePage && (isAdmin ? (
               <button
                 type="button"
                 onClick={onOpenAdminPanel}
                 title="Admin Dashboard"
                 aria-label="Admin Dashboard"
-                className="relative w-[34px] h-[34px] min-[380px]:w-[38px] min-[380px]:h-[38px] md:w-auto md:h-auto md:px-3.5 md:py-2 rounded-[10px] md:rounded-xl border border-amber-300/90 bg-amber-50 hover:bg-amber-100 text-amber-900 dark:border-amber-400/30 dark:bg-amber-500/15 dark:hover:bg-amber-500/25 dark:text-amber-300 flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+                className="relative inline-flex items-center justify-center gap-1.5 h-9 w-9 md:w-auto md:px-3.5 rounded-full border border-[#EBEBEB] dark:border-[#78350F] bg-[#FFFBEB] dark:bg-[#451A03] hover:bg-[#FEF3C7] dark:hover:bg-[#78350F] text-[#92400E] dark:text-[#FDE68A] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <Crown className="w-[17px] h-[17px] md:w-4 md:h-4 fill-amber-500 text-amber-700 dark:fill-amber-400 dark:text-amber-300 shrink-0" />
+                <Crown className="w-4 h-4 fill-[#F59E0B] text-[#B45309] dark:text-[#FBBF24] shrink-0" />
                 <span className="sr-only md:not-sr-only md:inline text-xs lg:text-sm font-semibold">
                   Admin Dashboard
                 </span>
                 {pendingApplicationsCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 h-4 w-4 md:h-5 md:w-5 rounded-full bg-red-600 text-white text-[9px] md:text-[10px] font-black flex items-center justify-center border-2 border-white dark:border-[#0B1120] animate-bounce">
+                  <span className="absolute -top-1 -right-1 h-4 w-4 md:h-5 md:w-5 rounded-full bg-[#ED3A56] text-white text-[10px] font-bold flex items-center justify-center border-2 border-[#FFFFFF] dark:border-[#0B1120]">
                     {pendingApplicationsCount}
                   </span>
                 )}
@@ -230,26 +237,26 @@ function Navbar({
                 onClick={onOpenBecomeAgent}
                 title="Become an Agent"
                 aria-label="Become an Agent"
-                className="w-[34px] h-[34px] min-[380px]:w-[38px] min-[380px]:h-[38px] md:w-auto md:h-auto md:px-3.5 md:py-2 rounded-[10px] md:rounded-xl border border-indigo-200/90 bg-indigo-50/90 hover:bg-indigo-100 text-indigo-700 dark:border-[#10B981]/30 dark:bg-[#10B981]/15 dark:hover:bg-[#10B981]/25 dark:text-emerald-300 flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-9 md:w-auto md:px-3.5 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <UserPlus className="w-[17px] h-[17px] md:w-4 md:h-4 text-indigo-600 dark:text-[#10B981] shrink-0" />
+                <UserPlus className="w-4 h-4 text-[#1F2937] dark:text-[#34D399] shrink-0" />
                 <span className="sr-only md:not-sr-only md:inline text-xs lg:text-sm font-semibold">
                   Become an Agent
                 </span>
               </button>
-            ) : null}
+            ) : null)}
 
-            {/* 4. Sign In / Account Button (Highlighted Primary Rounded Square on Mobile for Guest) */}
-            {isAuthenticated ? (
+            {/* Sign In / Sign Out (hidden on homepage) */}
+            {!isHomePage && (isAuthenticated ? (
               <button
                 type="button"
                 onClick={logout}
                 title={`Sign Out (${user?.name || 'User'})`}
                 aria-label="Sign Out"
-                className="w-[34px] h-[34px] min-[380px]:w-[38px] min-[380px]:h-[38px] md:w-auto md:h-auto md:px-3 md:py-2 rounded-[10px] md:rounded-xl border border-slate-200 bg-slate-50 hover:bg-red-50 text-slate-700 hover:text-red-600 hover:border-red-200 dark:border-white/[0.08] dark:bg-[#141D2F] dark:text-slate-200 dark:hover:bg-rose-500/15 dark:hover:text-rose-300 dark:hover:border-rose-400/30 flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-9 md:w-auto md:px-3.5 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#FEF2F2] dark:hover:bg-[#4C0519] text-[#1F2937] dark:text-[#F8FAFC] hover:text-[#ED3A56] dark:hover:text-[#FDA4AF] hover:border-[#FECACA] dark:hover:border-[#9F1239] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <LogOut className="w-[17px] h-[17px] md:w-4 md:h-4 shrink-0" />
-                <span className="sr-only md:not-sr-only md:inline text-xs lg:text-sm font-medium">
+                <LogOut className="w-4 h-4 shrink-0" />
+                <span className="sr-only md:not-sr-only md:inline text-xs lg:text-sm font-semibold">
                   Sign Out
                 </span>
               </button>
@@ -259,38 +266,38 @@ function Navbar({
                 onClick={onOpenAuthModal}
                 title="Sign In"
                 aria-label="Sign In"
-                className="w-[34px] h-[34px] min-[380px]:w-[38px] min-[380px]:h-[38px] md:w-auto md:h-auto md:px-3.5 md:py-2 rounded-[10px] md:rounded-xl border border-blue-600 md:border-slate-200/90 bg-blue-600 hover:bg-blue-700 md:bg-white/80 md:hover:bg-white text-white md:text-slate-700 dark:border-[#10B981] dark:md:border-white/[0.08] dark:bg-[#10B981] dark:hover:bg-emerald-400 dark:md:bg-[#141D2F] dark:md:hover:bg-[#1b273e] dark:text-[#052E16] dark:md:text-slate-200 shadow-sm shadow-blue-600/25 dark:shadow-emerald-950/40 md:shadow-2xs flex items-center justify-center gap-1.5 transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 h-9 w-9 md:w-auto md:px-4 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <LogIn className="w-[17px] h-[17px] md:w-4 md:h-4 md:text-slate-500 dark:text-[#052E16] dark:md:text-slate-300 shrink-0" />
-                <span className="sr-only md:not-sr-only md:inline text-xs lg:text-sm font-medium">
+                <LogIn className="w-4 h-4 text-[#1F2937] dark:text-[#F8FAFC] shrink-0" />
+                <span className="sr-only md:not-sr-only md:inline text-xs lg:text-sm font-semibold">
                   Sign In
                 </span>
               </button>
+            ))}
+
+            {/* Add Room Tour Solid Primary Button (hidden on homepage) */}
+            {!isHomePage && (
+              <button
+                type="button"
+                onClick={handleAddRoomClick}
+                title="Add Room Tour"
+                aria-label="Add Room Tour"
+                className={`${
+                  isAuthenticated ? 'inline-flex' : 'hidden md:inline-flex'
+                } items-center justify-center gap-1.5 h-9 w-9 md:w-auto md:px-4 rounded-full font-bold text-xs lg:text-sm bg-[#ED3A56] hover:bg-[#D62844] text-[#FFFFFF] transition-colors cursor-pointer shrink-0 whitespace-nowrap`}
+              >
+                <PlusCircle className="w-4 h-4 shrink-0" />
+                <span className="sr-only md:not-sr-only md:inline">Add Room Tour</span>
+              </button>
             )}
-
-            {/* Add Room Tour Primary CTA (Visible on mobile ONLY when authenticated; always on md+) */}
-            <button
-              type="button"
-              onClick={handleAddRoomClick}
-              title="Add Room Tour"
-              aria-label="Add Room Tour"
-              className={`${
-                isAuthenticated ? 'flex' : 'hidden md:flex'
-              } w-[34px] h-[34px] min-[380px]:w-[38px] min-[380px]:h-[38px] md:w-auto md:h-auto md:px-4 md:py-2.5 rounded-[10px] md:rounded-xl font-bold text-sm bg-blue-600 hover:bg-blue-700 text-white dark:bg-[#10B981] dark:hover:bg-emerald-400 dark:text-[#052E16] shadow-md shadow-blue-600/25 dark:shadow-emerald-950/50 active:scale-95 transition-all items-center justify-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap`}
-            >
-              <PlusCircle className="w-[17px] h-[17px] md:w-4 md:h-4 shrink-0" />
-              <span className="sr-only md:not-sr-only md:inline">Add Room Tour</span>
-            </button>
-
           </div>
-
         </div>
 
-        {/* Collapsible Mobile Search Drawer (< md) */}
-        {isMobileSearchOpen && (
-          <div className="md:hidden pt-3 pb-1">
+        {/* Collapsible Mobile Search Drawer (< md on /rooms only) */}
+        {!isHomePage && isMobileSearchOpen && (
+          <div className="md:hidden pb-3 pt-1">
             <div className="relative w-full">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-slate-400">
+              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-[#6B7280] dark:text-[#94A3B8]">
                 <Search className="h-4 w-4" />
               </div>
               <input
@@ -299,14 +306,14 @@ function Navbar({
                 placeholder="Search by college, metro, room type..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full rounded-full text-sm pl-11 pr-10 py-2 bg-slate-100/90 focus:bg-white border border-slate-200/90 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:bg-[#141D2F] dark:focus:bg-[#19243A] dark:border-white/[0.08] dark:focus:border-[#10B981] dark:focus:ring-[#10B981]/25 shadow-inner transition-all outline-none text-slate-800 dark:text-slate-100 placeholder-slate-400"
+                className="w-full rounded-full text-sm pl-10 pr-9 py-2 bg-[#F9FAFB] dark:bg-[#141D2F] focus:bg-[#FFFFFF] dark:focus:bg-[#182235] border border-[#EBEBEB] dark:border-[#1E293B] focus:border-[#1F2937] dark:focus:border-[#00B67A] outline-none text-[#1F2937] dark:text-[#F8FAFC] placeholder-[#6B7280] dark:placeholder-[#94A3B8]"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
-                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-[#6B7280] dark:text-[#94A3B8] hover:text-[#1F2937] dark:hover:text-[#F8FAFC] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -314,7 +321,6 @@ function Navbar({
             </div>
           </div>
         )}
-
       </div>
     </header>
   );

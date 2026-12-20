@@ -1,16 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Download, Share, PlusSquare, X, Smartphone, Monitor } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 
 const DISMISS_STORAGE_KEY = 'offcampus_pwa_banner_dismissed';
 
 export default function InstallAppBanner() {
   const { isAdmin, isAgent } = useAuth();
   const hasFloatingMapBar = isAdmin || isAgent;
-  const [deferredPrompt, setDeferredPrompt] = useState(null);
-  const [isIos, setIsIos] = useState(false);
-  const [isDesktop, setIsDesktop] = useState(false);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const { deferredPrompt, isIos, isDesktop, isInstalled, triggerInstall } = usePwaInstall();
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [isDismissed, setIsDismissed] = useState(() => {
     try {
@@ -19,46 +17,6 @@ export default function InstallAppBanner() {
       return false;
     }
   });
-
-  useEffect(() => {
-    // Check if already running as an installed standalone app
-    const standalone =
-      window.matchMedia?.('(display-mode: standalone)').matches ||
-      window.navigator.standalone === true;
-
-    if (standalone) {
-      setIsInstalled(true);
-      return;
-    }
-
-    const ua = window.navigator.userAgent || '';
-    const iosDevice =
-      /iPad|iPhone|iPod/.test(ua) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const mobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
-
-    setIsIos(iosDevice);
-    setIsDesktop(!mobileDevice);
-
-    const handleBeforeInstallPrompt = (e) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-      setShowIosGuide(false);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
-
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-    };
-  }, []);
 
   const handleDismiss = () => {
     setIsDismissed(true);
@@ -71,22 +29,8 @@ export default function InstallAppBanner() {
   };
 
   const handleInstallClick = async () => {
-    if (deferredPrompt) {
-      try {
-        deferredPrompt.prompt();
-        const choice = await deferredPrompt.userChoice;
-        if (choice?.outcome === 'accepted') {
-          setIsInstalled(true);
-        }
-      } catch {
-        // ignore
-      } finally {
-        setDeferredPrompt(null);
-      }
-      return;
-    }
-
-    if (isIos) {
+    const res = await triggerInstall();
+    if (res.outcome === 'ios_guide') {
       setShowIosGuide((prev) => !prev);
     }
   };
@@ -140,37 +84,35 @@ export default function InstallAppBanner() {
           </button>
         </div>
 
-        {/* Action Button */}
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={handleInstallClick}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white dark:bg-[#10B981] dark:hover:bg-emerald-400 dark:text-[#052E16] active:scale-95 text-xs font-bold shadow-sm shadow-blue-600/25 dark:shadow-emerald-950/40 transition-all cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-[#10B981] dark:hover:bg-emerald-400 dark:text-[#052E16] active:scale-95 text-xs font-bold shadow-sm transition-all cursor-pointer"
           >
             {isIos ? <Share className="w-3.5 h-3.5 shrink-0" /> : <Download className="w-3.5 h-3.5 shrink-0" />}
             <span>{isIos ? (showIosGuide ? 'Hide iOS Steps' : 'How to Install on iOS') : 'Install App'}</span>
           </button>
         </div>
 
-        {/* iOS Safari Native Add-to-Home-Screen Instructions */}
         {isIos && showIosGuide && (
           <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#0B1120]/80 border border-slate-200/80 dark:border-white/[0.08] text-[11px] text-slate-700 dark:text-slate-300 space-y-1.5 leading-snug">
             <p className="font-bold text-slate-900 dark:text-slate-100">Install in Safari (3 quick steps):</p>
             <ol className="list-decimal list-inside space-y-1 text-slate-600 dark:text-slate-300">
               <li className="flex items-start gap-1.5">
-                <span className="font-bold text-blue-600 dark:text-[#10B981]">1.</span>
+                <span className="font-bold text-emerald-600 dark:text-[#10B981]">1.</span>
                 <span>
-                  Tap the <Share className="inline w-3.5 h-3.5 text-blue-600 dark:text-[#10B981] mx-0.5 -mt-0.5" /> <strong className="dark:text-white">Share</strong> button in Safari&apos;s toolbar.
+                  Tap the <Share className="inline w-3.5 h-3.5 text-emerald-600 dark:text-[#10B981] mx-0.5 -mt-0.5" /> <strong className="dark:text-white">Share</strong> button in Safari&apos;s toolbar.
                 </span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="font-bold text-blue-600 dark:text-[#10B981]">2.</span>
+                <span className="font-bold text-emerald-600 dark:text-[#10B981]">2.</span>
                 <span>
-                  Scroll down and tap <PlusSquare className="inline w-3.5 h-3.5 text-blue-600 dark:text-[#10B981] mx-0.5 -mt-0.5" /> <strong className="dark:text-white">Add to Home Screen</strong>.
+                  Scroll down and tap <PlusSquare className="inline w-3.5 h-3.5 text-emerald-600 dark:text-[#10B981] mx-0.5 -mt-0.5" /> <strong className="dark:text-white">Add to Home Screen</strong>.
                 </span>
               </li>
               <li className="flex items-start gap-1.5">
-                <span className="font-bold text-blue-600 dark:text-[#10B981]">3.</span>
+                <span className="font-bold text-emerald-600 dark:text-[#10B981]">3.</span>
                 <span>
                   Tap <strong className="dark:text-white">Add</strong> in the top-right corner to launch Off-Campus full-screen.
                 </span>

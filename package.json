@@ -3,15 +3,22 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "start": "node server/index.js",
     "server": "node server/index.js",
+    "db:migrate": "node server/db/migrate.js",
+    "db:seed:users": "node server/db/seed_users.js",
     "client": "vite",
     "dev": "concurrently \"npm run server\" \"npm run client\"",
     "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@neon/config": "^1.16.0",
+    "@neon/env": "^2.1.27",
     "cloudinary": "^2.11.0",
     "cors": "^2.8.5",
     "dotenv": "^17.4.2",
@@ -19,6 +26,7 @@
     "leaflet": "^1.9.4",
     "lucide-react": "^0.428.0",
     "multer": "^1.4.5-lts.1",
+    "pg": "^8.23.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-leaflet": "^4.2.1"

@@ -3,13 +3,22 @@
 
 :root {
   color-scheme: light;
-  --offcampus-canvas: #FAF9F6;
+  --oc-bg: #FFFFFF;
+  --oc-card: #FFFFFF;
+  --oc-border: #EBEBEB;
+  --oc-card-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+  --oc-text-primary: #1F2937;
+  --oc-text-secondary: #6B7280;
+  --oc-accent-coral: #ED3A56;
+  --oc-accent-coral-hover: #D62844;
+  --oc-accent-verified: #00B67A;
+  --offcampus-canvas: #FFFFFF;
   --offcampus-surface: #FFFFFF;
-  --offcampus-border: rgba(15, 23, 42, 0.08);
-  --offcampus-nav-bg: rgba(255, 255, 255, 0.85);
-  --offcampus-nav-agent-bg: rgba(240, 249, 255, 0.88);
-  --offcampus-nav-border: rgba(226, 232, 240, 0.85);
-  --offcampus-accent: #2563eb;
+  --offcampus-border: #EBEBEB;
+  --offcampus-nav-bg: #FFFFFF;
+  --offcampus-nav-agent-bg: #FFFFFF;
+  --offcampus-nav-border: #EBEBEB;
+  --offcampus-accent: #ED3A56;
   --offcampus-accent-text: #FFFFFF;
   --tier-fade-5k: rgba(236, 253, 245, 0.92);
   --tier-fade-6k: rgba(255, 255, 255, 0.94);
@@ -69,12 +78,21 @@ body,
 /* Dark Mode (Initialized from OS prefers-color-scheme and toggled via .dark class) */
 :root.dark {
   color-scheme: dark;
+  --oc-bg: #0B1120;
+  --oc-card: #141D2F;
+  --oc-border: #1E293B;
+  --oc-card-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  --oc-text-primary: #F8FAFC;
+  --oc-text-secondary: #94A3B8;
+  --oc-accent-coral: #ED3A56;
+  --oc-accent-coral-hover: #D62844;
+  --oc-accent-verified: #00B67A;
   --offcampus-canvas: #0B1120;
   --offcampus-surface: #141D2F;
-  --offcampus-border: rgba(255, 255, 255, 0.08);
-  --offcampus-nav-bg: rgba(11, 17, 32, 0.85);
-  --offcampus-nav-agent-bg: rgba(11, 17, 32, 0.85);
-  --offcampus-nav-border: rgba(255, 255, 255, 0.08);
+  --offcampus-border: #1E293B;
+  --offcampus-nav-bg: #0B1120;
+  --offcampus-nav-agent-bg: #0B1120;
+  --offcampus-nav-border: #1E293B;
   --offcampus-accent: #10B981;
   --offcampus-accent-text: #052E16;
   --tier-fade-5k: rgba(16, 24, 41, 0.94);

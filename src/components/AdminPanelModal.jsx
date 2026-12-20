@@ -26,9 +26,6 @@ import {
   BarChart3,
   Database,
   Edit3,
-  Download,
-  Upload,
-  GitBranch,
   KeyRound,
   Eye,
   EyeOff
@@ -37,6 +34,7 @@ import EditRoomModal from './EditRoomModal';
 import CountryPhoneInput from './CountryPhoneInput';
 import ModalPortal from './ModalPortal';
 import { useAdminSession, useSessionCountdown } from '../context/AuthContext';
+import { invalidateListingsCache } from '../utils/cacheInvalidation';
 
 // Isolated countdown badge so ticking every second NEVER re-renders the entire AdminPanelModal tree
 function AdminSessionTimerBadge() {
@@ -68,11 +66,12 @@ export default function AdminPanelModal({
   onClose, 
   listings, 
   onUpdateRoomStatus, 
-  onRefreshListings 
+  onRefreshListings,
+  onListingDeleted,
+  onShowToast
 }) {
   const {
     user,
-    token: sessionToken,
     isAdmin,
     adminActiveTab: activeTab,
     setAdminActiveTab: setActiveTab,
@@ -171,13 +170,17 @@ export default function AdminPanelModal({
   const [suspendReason, setSuspendReason] = useState('');
   const [agentActionLoading, setAgentActionLoading] = useState(null);
   const [deleteConfirmAgent, setDeleteConfirmAgent] = useState(null);
-  const [reconnectingCloud, setReconnectingCloud] = useState(false);
-  const [reconnectResult, setReconnectResult] = useState(null);
+  const [deleteListingConfirm, setDeleteListingConfirm] = useState(null); // { listingId, title, requestId?: string }
+  const [deletingListingNow, setDeletingListingNow] = useState(false);
 
-  // GitHub & Database Backup states
-  const [syncingGithub, setSyncingGithub] = useState(false);
-  const [backupStatusMessage, setBackupStatusMessage] = useState('');
-  const [restoringBackup, setRestoringBackup] = useState(false);
+  // Neon Postgres read-only health check state
+  const [neonHealth, setNeonHealth] = useState({
+    status: 'checking', // 'checking' | 'connected' | 'unreachable'
+    checkedAt: null,
+    database: null,
+    error: ''
+  });
+  const [checkingNeon, setCheckingNeon] = useState(false);
 
   // Agent Credential Change Notifications (flagged to delete previous account records)
   const [credentialAlerts, setCredentialAlerts] = useState([]);
@@ -223,81 +226,28 @@ export default function AdminPanelModal({
     }
   };
 
-  // Download backup JSON file (uses this tab's isolated Admin sessionToken)
-  const handleDownloadBackup = async () => {
+  // Check live Neon Postgres connectivity via read-only GET /healthz (runs SELECT 1)
+  const checkNeonHealth = async () => {
+    setCheckingNeon(true);
     try {
-      const res = await fetch(`/api/admin/backup-download${sessionToken ? `?token=${encodeURIComponent(sessionToken)}` : ''}`, {
-        headers: sessionToken ? { 'Authorization': `Bearer ${sessionToken}` } : {}
+      const res = await fetch('/healthz', { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      const isHealthy = res.ok && (data.ok === true || data.status === 'ok');
+      setNeonHealth({
+        status: isHealthy ? 'connected' : 'unreachable',
+        checkedAt: data.timestamp || new Date().toISOString(),
+        database: data.database || 'neon-postgres',
+        error: isHealthy ? '' : (data.message || `HTTP ${res.status}`)
       });
-      if (!res.ok) throw new Error('Download failed from server');
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `unistay_listings_backup_${new Date().toISOString().split('T')[0]}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (e) {
-      alert('Could not download backup file: ' + e.message);
-    }
-  };
-
-  // Sync to GitHub repository
-  const handleSyncGithub = async () => {
-    setSyncingGithub(true);
-    setBackupStatusMessage('');
-    try {
-      const res = await fetch('/api/admin/sync-github', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(sessionToken ? { 'Authorization': `Bearer ${sessionToken}` } : {})
-        }
-      });
-      const data = await res.json();
-      if (data.success) {
-        setBackupStatusMessage(`✅ ${data.message} (${data.totalListings} listings saved in GitHub backup file).`);
-      } else {
-        setBackupStatusMessage(`⚠️ ${data.message || 'GitHub sync initiated'}`);
-      }
-    } catch (e) {
-      setBackupStatusMessage('Sync error: ' + e.message);
-    } finally {
-      setSyncingGithub(false);
-    }
-  };
-
-  // Restore database from uploaded JSON file
-  const handleRestoreBackupFile = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setRestoringBackup(true);
-    setBackupStatusMessage('');
-    try {
-      const text = await file.text();
-      const json = JSON.parse(text);
-      const res = await fetch('/api/admin/backup-restore', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(sessionToken ? { 'Authorization': `Bearer ${sessionToken}` } : {})
-        },
-        body: JSON.stringify({ listings: Array.isArray(json) ? json : json.listings })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setBackupStatusMessage(`✅ Restored ${data.totalRestored} listings to database and synchronized!`);
-        if (onRefreshListings) onRefreshListings();
-      } else {
-        alert(data.message || 'Restoration failed');
-      }
     } catch (err) {
-      alert('Invalid JSON backup file: ' + err.message);
+      setNeonHealth({
+        status: 'unreachable',
+        checkedAt: new Date().toISOString(),
+        database: 'disconnected',
+        error: err?.message || 'Unable to reach /healthz'
+      });
     } finally {
-      setRestoringBackup(false);
-      e.target.value = '';
+      setCheckingNeon(false);
     }
   };
 
@@ -375,12 +325,12 @@ export default function AdminPanelModal({
   const [loadingUsage, setLoadingUsage] = useState(false);
   const [usageError, setUsageError] = useState('');
 
-  // Fetch Cloudinary storage usage
+  // Fetch live Cloudinary usage metrics only (read-only)
   const fetchCloudinaryUsage = async () => {
     setLoadingUsage(true);
     setUsageError('');
     try {
-      const res = await fetch('/api/admin/cloudinary/usage');
+      const res = await fetch('/api/admin/cloudinary/usage', { cache: 'no-store' });
       const data = await res.json();
       if (data.success && data.data) {
         const payload = data.data;
@@ -393,6 +343,7 @@ export default function AdminPanelModal({
       }
     } catch (err) {
       console.warn('Could not connect to Cloudinary monitoring service:', err);
+      setUsageError('Could not connect to Cloudinary usage service.');
     } finally {
       setLoadingUsage(false);
     }
@@ -405,8 +356,15 @@ export default function AdminPanelModal({
       fetchAgents();
       fetchCloudinaryUsage();
       fetchCredentialAlerts();
+      checkNeonHealth();
     }
   }, [isOpen, isAdmin]);
+
+  useEffect(() => {
+    if (isOpen && isAdmin && activeTab === 'cloudinary') {
+      checkNeonHealth();
+    }
+  }, [isOpen, isAdmin, activeTab]);
 
   // Immediately wipe nested admin sub-modals if session expires or admin access is revoked
   useEffect(() => {
@@ -414,6 +372,7 @@ export default function AdminPanelModal({
       setEditingRoom(null);
       setSuspendModalAgent(null);
       setDeleteConfirmAgent(null);
+      setDeleteListingConfirm(null);
     }
   }, [isOpen, isAdmin]);
 
@@ -446,8 +405,19 @@ export default function AdminPanelModal({
     }
   };
 
-  // Handle Approve or Reject for Listing Deletion Request
-  const handleDeleteRequestAction = async (reqId, action) => {
+  // Handle Approve (wired to strict DELETE /api/listings/:id cascade) or Reject for Listing Deletion Request
+  const handleDeleteRequestAction = async (reqObj, action) => {
+    const reqId = typeof reqObj === 'string' ? reqObj : reqObj.id;
+
+    if (action === 'approve' && typeof reqObj === 'object' && reqObj) {
+      setDeleteListingConfirm({
+        listingId: reqObj.listingId,
+        title: reqObj.listingTitle || reqObj.listingId,
+        requestId: reqObj.id
+      });
+      return;
+    }
+
     setDelReqActionInProgress(reqId);
     try {
       const res = await fetch(`/api/delete-requests/${reqId}`, {
@@ -460,42 +430,119 @@ export default function AdminPanelModal({
         setDeleteRequests(prev =>
           prev.map(r => (r.id === reqId ? data.data : r))
         );
-        if (action === 'approve' && onRefreshListings) {
-          onRefreshListings();
+        if (onShowToast) {
+          onShowToast({
+            type: 'success',
+            title: 'Request Rejected',
+            message: 'Deletion request was rejected and the listing remains active.'
+          });
         }
-      } else {
-        alert(data.message || 'Action failed');
+      } else if (onShowToast) {
+        onShowToast({ type: 'error', title: 'Action Failed', message: data.message || 'Could not reject deletion request.' });
       }
     } catch (err) {
-      alert('Error updating deletion request');
+      if (onShowToast) {
+        onShowToast({ type: 'error', title: 'Action Failed', message: 'Error updating deletion request.' });
+      }
     } finally {
       setDelReqActionInProgress(null);
     }
   };
 
-  // Handle Reconnect and Synchronize Cloudinary Database
-  const handleReconnectCloudinary = async () => {
-    setReconnectingCloud(true);
-    setReconnectResult(null);
+  // Execute confirmed permanent listing deletion via DELETE /api/listings/:id (strict Cloudinary + Neon Postgres cascade)
+  const executeAdminDeleteListing = async () => {
+    if (!deleteListingConfirm || deletingListingNow) return;
+    const { listingId, title, requestId } = deleteListingConfirm;
+    setDeletingListingNow(true);
+    if (requestId) setDelReqActionInProgress(requestId);
+
     try {
-      const res = await fetch('/api/admin/reconnect-cloudinary', {
-        method: 'POST'
+      const res = await fetch(`/api/listings/${listingId}`, {
+        method: 'DELETE',
+        cache: 'no-store'
       });
-      const data = await res.json();
-      if (data.success) {
-        setReconnectResult(data);
-        if (onRefreshListings) {
-          onRefreshListings();
+
+      // If listing was already removed earlier while a deletion request remained pending, resolve the request cleanly
+      if (res.status === 404 && requestId) {
+        const patchRes = await fetch(`/api/delete-requests/${requestId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'approve' })
+        });
+        const patchData = await patchRes.json().catch(() => ({}));
+        if (patchRes.ok && patchData.success) {
+          setDeleteRequests(prev =>
+            prev.map(r => (r.id === requestId ? patchData.data : r))
+          );
+          setDeleteListingConfirm(null);
+          await invalidateListingsCache();
+          if (onListingDeleted) await onListingDeleted(listingId);
+          if (onShowToast) {
+            onShowToast({
+              type: 'success',
+              title: 'Deletion Request Resolved',
+              message: `"${title}" was already removed and the request has been marked approved.`
+            });
+          }
+          return;
         }
+      }
+
+      if (res.status === 204) {
+        const nowIso = new Date().toISOString();
+        setDeleteRequests(prev =>
+          prev.map(r => (r.listingId === listingId && r.status === 'pending' ? { ...r, status: 'approved', reviewedAt: nowIso } : r))
+        );
+        setDeleteListingConfirm(null);
+        await invalidateListingsCache();
+        if (onListingDeleted) await onListingDeleted(listingId);
         fetchCloudinaryUsage();
-      } else {
-        alert(data.message || 'Failed to reconnect Cloudinary database.');
+        if (onShowToast) {
+          onShowToast({
+            type: 'success',
+            title: 'Listing Permanently Deleted',
+            message: `"${title}", its 3-part video walkthrough, and photos were removed from Neon Postgres and Cloudinary.`
+          });
+        }
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        const nowIso = new Date().toISOString();
+        setDeleteRequests(prev =>
+          prev.map(r => (r.listingId === listingId && r.status === 'pending' ? { ...r, status: 'approved', reviewedAt: nowIso } : r))
+        );
+        setDeleteListingConfirm(null);
+        await invalidateListingsCache();
+        if (onListingDeleted) await onListingDeleted(listingId);
+        fetchCloudinaryUsage();
+        if (onShowToast) {
+          onShowToast({
+            type: 'success',
+            title: 'Listing Permanently Deleted',
+            message: data.message || `"${title}", its 3-part video walkthrough, and photos were removed from Neon Postgres and Cloudinary.`
+          });
+        }
+      } else if (onShowToast) {
+        onShowToast({
+          type: 'error',
+          title: 'Deletion Failed',
+          message: data.message || data.error || `Failed to delete "${title}" (HTTP ${res.status}).`
+        });
       }
     } catch (err) {
-      console.error('Reconnect error:', err);
-      alert('Error reconnecting Cloudinary database.');
+      console.error('Admin delete listing error:', err);
+      if (onShowToast) {
+        onShowToast({
+          type: 'error',
+          title: 'Deletion Failed',
+          message: 'Could not reach the backend server to complete Cloudinary and Neon Postgres deletion.'
+        });
+      }
     } finally {
-      setReconnectingCloud(false);
+      setDeletingListingNow(false);
+      setDelReqActionInProgress(null);
     }
   };
 
@@ -1362,15 +1409,15 @@ export default function AdminPanelModal({
                           {req.status === 'pending' ? (
                             <>
                               <button
-                                onClick={() => handleDeleteRequestAction(req.id, 'approve')}
+                                onClick={() => handleDeleteRequestAction(req, 'approve')}
                                 disabled={delReqActionInProgress === req.id}
                                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold shadow-sm shadow-red-600/30 transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >
                                 <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                                <span>Approve & Delete</span>
+                                <span>Approve &amp; Delete</span>
                               </button>
                               <button
-                                onClick={() => handleDeleteRequestAction(req.id, 'reject')}
+                                onClick={() => handleDeleteRequestAction(req, 'reject')}
                                 disabled={delReqActionInProgress === req.id}
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs sm:px-3 sm:py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                               >
@@ -1409,33 +1456,18 @@ export default function AdminPanelModal({
                     Direct Landlord contact directory and live room availability management.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleReconnectCloudinary}
-                  disabled={reconnectingCloud}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold transition-all cursor-pointer shadow-xs shrink-0 whitespace-nowrap self-start sm:self-auto"
-                  title="Scan Cloudinary and sync all uploaded video tours into database"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${reconnectingCloud ? 'animate-spin' : ''}`} />
-                  <span>{reconnectingCloud ? 'Syncing...' : 'Sync Cloudinary Videos'}</span>
-                </button>
-              </div>
-
-              {reconnectResult && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-800 font-medium">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>{reconnectResult.message} (Total {reconnectResult.totalListings} rooms active)</span>
-                  </div>
+                {onRefreshListings && (
                   <button
                     type="button"
-                    onClick={() => setReconnectResult(null)}
-                    className="text-emerald-600 hover:text-emerald-800 text-xs font-bold cursor-pointer"
+                    onClick={onRefreshListings}
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold transition-all cursor-pointer shadow-2xs shrink-0 whitespace-nowrap self-start sm:self-auto"
+                    title="Refresh live rooms list from Neon Postgres"
                   >
-                    ×
+                    <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                    <span>Refresh</span>
                   </button>
-                </div>
-              )}
+                )}
+              </div>
 
               <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden bg-white shadow-xs">
                 {listings.map((room) => {
@@ -1521,6 +1553,16 @@ export default function AdminPanelModal({
                             <option value="reserved">🟡 Reserved</option>
                           </select>
                         </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setDeleteListingConfirm({ listingId: room.id, title: room.title })}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition-all cursor-pointer border border-rose-200"
+                          title="Permanently delete room listing and Cloudinary media"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
                       </div>
 
                     </div>
@@ -1564,17 +1606,6 @@ export default function AdminPanelModal({
                     <span>Refresh</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={handleReconnectCloudinary}
-                    disabled={reconnectingCloud}
-                    className="px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer whitespace-nowrap"
-                    title="Scan Cloudinary and sync all uploaded video tours into database"
-                  >
-                    <Database className="w-3.5 h-3.5 shrink-0" />
-                    <span>{reconnectingCloud ? 'Syncing...' : 'Sync Database'}</span>
-                  </button>
-
                   <a
                     href="https://console.cloudinary.com"
                     target="_blank"
@@ -1587,40 +1618,103 @@ export default function AdminPanelModal({
                 </div>
               </div>
 
-              {/* Cloudinary Database Sync Banner */}
-              <div className="p-3.5 sm:p-4 bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 text-white rounded-2xl border border-blue-600/40 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 min-w-0">
-                <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
-                  <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-blue-600/40 border border-blue-400/40 text-blue-300 flex items-center justify-center shrink-0 shadow-sm mt-0.5 sm:mt-0">
-                    <Database className="w-4 h-4 sm:w-5 sm:h-5 text-blue-400 animate-pulse" />
+              {/* Compact Neon Postgres Status Strip (Read-only diagnostic health check) */}
+              <div
+                className="px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-2xl text-white shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 min-w-0 max-w-full"
+                style={{
+                  backgroundColor: '#141D2F',
+                  border: '1px solid rgba(255, 255, 255, 0.08)'
+                }}
+              >
+                <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                  <div
+                    className="h-9 w-9 rounded-xl flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor:
+                        neonHealth.status === 'unreachable'
+                          ? 'rgba(239, 68, 68, 0.14)'
+                          : 'rgba(16, 185, 129, 0.14)',
+                      border:
+                        neonHealth.status === 'unreachable'
+                          ? '1px solid rgba(239, 68, 68, 0.35)'
+                          : '1px solid rgba(16, 185, 129, 0.35)',
+                      color: neonHealth.status === 'unreachable' ? '#F87171' : '#10B981'
+                    }}
+                  >
+                    <Database className="w-4 h-4 shrink-0" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <h4 className="font-extrabold text-xs sm:text-sm text-white leading-tight">Cloud Database & Media Synchronizer</h4>
-                      <span className="px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0 whitespace-nowrap">
-                        Auto-Persistent
-                      </span>
+                      <h4 className="text-xs sm:text-sm font-extrabold text-white leading-tight">
+                        Neon Postgres
+                      </h4>
+                      <span className="text-slate-500 text-xs" aria-hidden="true">•</span>
+                      {neonHealth.status === 'connected' ? (
+                        <span
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider shrink-0 whitespace-nowrap"
+                          style={{
+                            backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                            color: '#34D399',
+                            border: '1px solid rgba(16, 185, 129, 0.35)'
+                          }}
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          LIVE CONNECTED
+                        </span>
+                      ) : neonHealth.status === 'unreachable' ? (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider bg-red-500/15 text-red-400 border border-red-500/35 shrink-0 whitespace-nowrap">
+                          <span className="h-1.5 w-1.5 rounded-full bg-red-400" />
+                          UNREACHABLE
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-black uppercase tracking-wider bg-slate-500/20 text-slate-300 border border-slate-500/35 shrink-0 whitespace-nowrap">
+                          CHECKING...
+                        </span>
+                      )}
                     </div>
-                    <p className="text-[11px] sm:text-xs text-blue-200/90 leading-relaxed mt-1 break-words">
-                      All video walkthroughs and photo assets are securely stored in your Cloudinary cloud (<strong className="text-white">{(cloudinaryUsage?.cloudName && cloudinaryUsage.cloudName !== 'v1iyctik') ? cloudinaryUsage.cloudName : 'zz1bajze'}</strong>). The database is automatically backed up and synced with Cloudinary so your rooms never get lost on server restarts.
+                    <p className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span>Primary database ({listings.length} active {listings.length === 1 ? 'listing' : 'listings'})</span>
+                      <span className="text-slate-600">•</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>
+                          Checked:{' '}
+                          <strong className="font-mono text-slate-200 font-semibold">
+                            {neonHealth.checkedAt
+                              ? new Date(neonHealth.checkedAt).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  second: '2-digit'
+                                })
+                              : 'Checking...'}
+                          </strong>
+                        </span>
+                      </span>
+                      {neonHealth.status === 'unreachable' && neonHealth.error && (
+                        <>
+                          <span className="text-slate-600">•</span>
+                          <span className="text-red-300 font-medium">{neonHealth.error}</span>
+                        </>
+                      )}
                     </p>
-                    {reconnectResult && (
-                      <p className="mt-2 text-xs font-bold text-emerald-300 flex items-center gap-1.5 bg-emerald-500/10 py-1 px-2.5 rounded-lg border border-emerald-500/20 max-w-full">
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="break-words">{reconnectResult.message} ({reconnectResult.totalListings} total rooms active)</span>
-                      </p>
-                    )}
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+                <div className="flex items-center w-full sm:w-auto sm:justify-end shrink-0">
                   <button
                     type="button"
-                    onClick={handleReconnectCloudinary}
-                    disabled={reconnectingCloud}
-                    className="px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 disabled:opacity-50 text-white font-extrabold shadow-lg shadow-blue-600/30 transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                    onClick={checkNeonHealth}
+                    disabled={checkingNeon}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs rounded-xl font-bold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap hover:brightness-110"
+                    style={{
+                      backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                      color: '#34D399',
+                      border: '1px solid rgba(16, 185, 129, 0.35)'
+                    }}
+                    title="Verify live Neon Postgres connection (read-only SELECT 1 via GET /healthz)"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${reconnectingCloud ? 'animate-spin' : ''}`} />
-                    <span>{reconnectingCloud ? 'Scanning & Reconnecting...' : 'Sync & Reconnect All Videos'}</span>
+                    <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${checkingNeon ? 'animate-spin' : ''}`} />
+                    <span>{checkingNeon ? 'Checking...' : 'Check DB Health'}</span>
                   </button>
                 </div>
               </div>
@@ -1759,91 +1853,6 @@ export default function AdminPanelModal({
                       <span className="text-[10px] text-emerald-600">
                         Updated: {cloudinaryUsage.lastUpdated || 'Today'}
                       </span>
-                    </div>
-                  </div>
-
-                  {/* GitHub & Cloud Database Backup Center */}
-                  <div className="p-3.5 sm:p-5 bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl sm:rounded-3xl border border-slate-700/60 shadow-lg space-y-3.5 sm:space-y-4 min-w-0">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
-                      <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-                        <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl sm:rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
-                          <GitBranch className="w-4 h-4 sm:w-5 sm:h-5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                            <h4 className="text-xs sm:text-sm font-bold text-white leading-tight">GitHub Repository & Cloud Database Backup</h4>
-                            <span className="px-2 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0 whitespace-nowrap">
-                              Active Backup
-                            </span>
-                          </div>
-                          <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 break-words">
-                            Backup file: <span className="font-mono text-amber-300 break-all">server/data/listings_backup.json</span> ({listings.length} listings)
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Compact Responsive Action Buttons */}
-                      <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:justify-end shrink-0">
-                        {/* Download JSON Backup */}
-                        <button
-                          type="button"
-                          onClick={handleDownloadBackup}
-                          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold transition-all border border-slate-600 shadow-xs cursor-pointer whitespace-nowrap"
-                          title="Download latest database JSON backup to your computer"
-                        >
-                          <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                          <span>Download JSON</span>
-                        </button>
-
-                        {/* Push to GitHub */}
-                        <button
-                          type="button"
-                          onClick={handleSyncGithub}
-                          disabled={syncingGithub}
-                          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold transition-all shadow-md shadow-indigo-600/30 cursor-pointer whitespace-nowrap"
-                          title="Commit & push latest listings_backup.json to GitHub repository"
-                        >
-                          <GitBranch className={`w-3.5 h-3.5 shrink-0 ${syncingGithub ? 'animate-spin' : ''}`} />
-                          <span>{syncingGithub ? 'Syncing GitHub...' : 'Sync to GitHub'}</span>
-                        </button>
-
-                        {/* Upload & Restore Backup */}
-                        <label className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3.5 sm:py-2 sm:text-sm rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold transition-all border border-slate-600 shadow-xs cursor-pointer whitespace-nowrap">
-                          <Upload className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          <span>{restoringBackup ? 'Restoring...' : 'Restore JSON'}</span>
-                          <input
-                            type="file"
-                            accept=".json"
-                            className="hidden"
-                            onChange={handleRestoreBackupFile}
-                            disabled={restoringBackup}
-                          />
-                        </label>
-                      </div>
-                    </div>
-
-                    {backupStatusMessage && (
-                      <div className="p-3 bg-indigo-900/60 border border-indigo-500/40 rounded-xl text-xs text-indigo-100 flex items-center justify-between">
-                        <span>{backupStatusMessage}</span>
-                        <button
-                          type="button"
-                          onClick={() => setBackupStatusMessage('')}
-                          className="text-slate-400 hover:text-white font-bold ml-2 cursor-pointer"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800/80 text-[11px] text-slate-300">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Every edit automatically mirrors to <strong>listings_backup.json</strong></span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>Cloudinary persistent cloud snapshot: <strong>unistay_database/listings.json</strong></span>
-                      </div>
                     </div>
                   </div>
                 </>
@@ -2144,6 +2153,84 @@ export default function AdminPanelModal({
             </form>
           </div>
         </div>
+        )}
+      </ModalPortal>
+
+      {/* Nested Modal: Permanent Listing Deletion Confirmation (Admin Panel Rooms & Deletion Requests) */}
+      <ModalPortal
+        isOpen={Boolean(deleteListingConfirm)}
+        tier="nested"
+        onClose={() => {
+          if (!deletingListingNow) setDeleteListingConfirm(null);
+        }}
+        closeOnEscape={!deletingListingNow}
+      >
+        {deleteListingConfirm && (
+          <div
+            style={{ colorScheme: 'light' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!deletingListingNow && e.target === e.currentTarget) {
+                setDeleteListingConfirm(null);
+              }
+            }}
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Confirm Permanent Listing Deletion"
+            className="fixed inset-0 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          >
+            <div className="bg-white text-slate-900 rounded-3xl shadow-2xl max-w-md w-full p-6 border border-rose-200 animate-in fade-in zoom-in-95 duration-150 space-y-4 my-auto">
+              <div className="flex items-start gap-3">
+                <div className="h-11 w-11 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-sm font-black text-slate-900 leading-tight">
+                    Permanently Delete Room Listing?
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5 truncate">
+                    {deleteListingConfirm.title}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-900 leading-relaxed space-y-1">
+                <p className="font-bold">This action cannot be undone.</p>
+                <p>
+                  The room listing, its <strong>3-part video walkthrough (Sleeping Room, Kitchen, Washing Room)</strong>, and all <strong>photos</strong> will be permanently deleted from <strong>Neon PostgreSQL</strong> and <strong>Cloudinary</strong>.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setDeleteListingConfirm(null)}
+                  disabled={deletingListingNow}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={executeAdminDeleteListing}
+                  disabled={deletingListingNow}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-md shadow-rose-600/25 cursor-pointer disabled:opacity-50"
+                >
+                  {deletingListingNow ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Deleting Media &amp; DB...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Permanently Delete</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </ModalPortal>
 

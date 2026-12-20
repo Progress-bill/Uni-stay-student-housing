@@ -14,25 +14,15 @@
       (function () {
         try {
           var saved = localStorage.getItem('offcampus-theme');
-          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var isDark = saved === 'dark' || (saved !== 'light' && prefersDark);
+          var isDark = saved === 'dark';
           document.documentElement.classList.toggle('dark', isDark);
           window.__ocApplyThemeMeta = function () {
             var meta = document.getElementById('theme-color-meta');
             var darkNow = document.documentElement.classList.contains('dark');
-            if (meta) meta.setAttribute('content', darkNow ? '#0B1120' : '#2563eb');
+            if (meta) meta.setAttribute('content', darkNow ? '#0B1120' : '#FFFFFF');
           };
         } catch (e) {}
       })();
-      // Recover cleanly once if a background-updated deployment rotates hashed JS/CSS chunks
-      window.addEventListener('vite:preloadError', function () {
-        try {
-          if (!sessionStorage.getItem('oc_chunk_reloaded')) {
-            sessionStorage.setItem('oc_chunk_reloaded', '1');
-            window.location.reload();
-          }
-        } catch (e) {}
-      });
     </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -46,10 +36,10 @@
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
       crossorigin=""
     />
-    <!-- Google Font Inter -->
+    <!-- Google Fonts: Inter & Plus Jakarta Sans -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
       #offcampus-launch-splash {
         position: fixed;
@@ -228,7 +218,7 @@
       }
     </style>
   </head>
-  <body class="bg-[#FAF9F6] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 antialiased font-['Plus_Jakarta_Sans',sans-serif]">
+  <body class="bg-[#FFFFFF] dark:bg-[#0B1120] text-[#1F2937] dark:text-[#F8FAFC] antialiased font-['Plus_Jakarta_Sans','Inter',sans-serif] transition-colors duration-200">
     <!-- Unified Modernized Launch Screen (Seamless with PWA Manifest #0B1120) -->
     <div id="offcampus-launch-splash" role="status" aria-label="Loading Off-Campus">
       <img src="/icons/icon-512.png" alt="" aria-hidden="true" class="oc-splash-ambient-img" />

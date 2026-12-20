@@ -6,6 +6,7 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
+    emptyOutDir: true,
     rollupOptions: {
       output: {
         manualChunks: {
@@ -20,7 +21,8 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': 'http://localhost:5000',
-      '/uploads': 'http://localhost:5000'
+      '/uploads': 'http://localhost:5000',
+      '/healthz': 'http://localhost:5000'
     }
   }
 });

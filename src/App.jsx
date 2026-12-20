@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
+import HomePage from './components/HomePage';
 import FilterBar from './components/FilterBar';
 import RoomCard from './components/RoomCard';
 import FloatingAgentWidget from './components/FloatingAgentWidget';
@@ -8,6 +9,8 @@ import ModalPortal from './components/ModalPortal';
 import PriceTierCarousel from './components/PriceTierCarousel';
 import { PRICE_TIERS } from './constants/priceTiers';
 import { useAuth } from './context/AuthContext';
+import { invalidateListingsCache } from './utils/cacheInvalidation';
+import { getRecentRooms, recordRecentRoom, removeRecentRoom } from './utils/recentRooms';
 import { 
   AlertCircle, 
   RefreshCw, 
@@ -16,7 +19,10 @@ import {
   MessageCircle,
   ArrowUpDown,
   ArrowUpNarrowWide,
-  ArrowDownWideNarrow
+  ArrowDownWideNarrow,
+  Trash2,
+  CheckCircle2,
+  X
 } from 'lucide-react';
 
 // Code-split heavy modals & interactive map so initial page load & scrolling stay instant
@@ -51,14 +57,38 @@ export default function App() {
   } = useAuth();
 
   const [listings, setListings] = useState([]);
+  const [recentRooms, setRecentRooms] = useState(() => getRecentRooms());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Filters state
+  // Lightweight History API routing: "/" renders HomePage, "/rooms" or "/explore" renders the Room Tours Explorer
+  const [currentPath, setCurrentPath] = useState(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  );
+  const [pendingRoomIdFromUrl, setPendingRoomIdFromUrl] = useState(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('room') || null;
+  });
+
+  const normalizedPath = (currentPath || '/').replace(/\/+$/, '') || '/';
+  const isRoomsPage =
+    normalizedPath === '/rooms' ||
+    normalizedPath.startsWith('/rooms/') ||
+    normalizedPath === '/explore' ||
+    normalizedPath.startsWith('/explore/');
+  const isHomePage = normalizedPath === '/';
+
+  // Filters state (hydrated from URL query parameters when arriving on /rooms?q=...&price=... etc.)
   const [selectedBudget, setSelectedBudget] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'available' | 'occupied'
-  const [searchQuery, setSearchQuery] = useState('');
-  const [priceSearch, setPriceSearch] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('q') || '';
+  });
+  const [priceSearch, setPriceSearch] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('price') || '';
+  });
   const [sortBy, setSortBy] = useState('price-asc'); // 'price-asc' (Price: Low to High) | 'price-desc' | 'default'
 
   // Function for arranging rooms in ascending order of prices
@@ -79,12 +109,94 @@ export default function App() {
     });
   };
 
-  const [filters, setFilters] = useState({
-    noLandlordOnly: false,
-    electricityBackup: false,
-    acRoom: false,
-    waterGeyser: false
+  const [filters, setFilters] = useState(() => {
+    if (typeof window === 'undefined') {
+      return { noLandlordOnly: false, electricityBackup: false, acRoom: false, waterGeyser: false };
+    }
+    const sp = new URLSearchParams(window.location.search);
+    return {
+      noLandlordOnly: sp.get('noLandlord') === '1',
+      electricityBackup: sp.get('backup') === '1',
+      acRoom: sp.get('ac') === '1',
+      waterGeyser: sp.get('geyser') === '1'
+    };
   });
+
+  // Sync URL query parameters and route on browser Back/Forward (popstate)
+  const applyParamsFromSearch = useCallback((searchStr) => {
+    const sp = new URLSearchParams(searchStr || '');
+    setSelectedBudget('all');
+    setSearchQuery(sp.get('q') || '');
+    setPriceSearch(sp.get('price') || '');
+    setFilters({
+      noLandlordOnly: sp.get('noLandlord') === '1',
+      electricityBackup: sp.get('backup') === '1',
+      acRoom: sp.get('ac') === '1',
+      waterGeyser: sp.get('geyser') === '1'
+    });
+    const roomParam = sp.get('room');
+    setPendingRoomIdFromUrl(roomParam || null);
+  }, []);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setCurrentPath(window.location.pathname);
+      applyParamsFromSearch(window.location.search);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [applyParamsFromSearch]);
+
+  const navigateToHome = useCallback(() => {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+    setCurrentPath('/');
+    setPendingRoomIdFromUrl(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const navigateToRooms = useCallback((options = {}) => {
+    const {
+      q = '',
+      price = '',
+      noLandlord = false,
+      backup = false,
+      ac = false,
+      geyser = false,
+      roomId = null
+    } = options || {};
+
+    const sp = new URLSearchParams();
+    if (q && q.trim()) sp.set('q', q.trim());
+    if (price && String(price).trim()) sp.set('price', String(price).trim());
+    if (noLandlord) sp.set('noLandlord', '1');
+    if (backup) sp.set('backup', '1');
+    if (ac) sp.set('ac', '1');
+    if (geyser) sp.set('geyser', '1');
+    if (roomId) sp.set('room', roomId);
+
+    const qs = sp.toString();
+    const targetUrl = qs ? `/rooms?${qs}` : '/rooms';
+
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', targetUrl);
+    }
+
+    setSelectedBudget('all');
+    setStatusFilter('all');
+    setSearchQuery(q ? q.trim() : '');
+    setPriceSearch(price ? String(price).trim() : '');
+    setFilters({
+      noLandlordOnly: Boolean(noLandlord),
+      electricityBackup: Boolean(backup),
+      acRoom: Boolean(ac),
+      waterGeyser: Boolean(geyser)
+    });
+    setPendingRoomIdFromUrl(roomId || null);
+    setCurrentPath('/rooms');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   // UI / View State
   const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'split' | 'map'
@@ -95,7 +207,20 @@ export default function App() {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isBecomeAgentOpen, setIsBecomeAgentOpen] = useState(false);
   const [roomToDeleteRequest, setRoomToDeleteRequest] = useState(null);
+  const [roomPendingDelete, setRoomPendingDelete] = useState(null);
+  const [isDeletingListing, setIsDeletingListing] = useState(false);
   const [roomToEdit, setRoomToEdit] = useState(null);
+  const [toast, setToast] = useState(null); // { type: 'success' | 'error', title: string, message: string }
+
+  const showToast = useCallback((nextToast) => {
+    setToast({ id: Date.now(), ...nextToast });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), toast.type === 'error' ? 7000 : 4500);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   // Handle room update from Edit modal
   const handleRoomUpdated = (updatedRoom) => {
@@ -110,7 +235,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/listings');
+      const res = await fetch('/api/listings', { cache: 'no-store' });
       const data = await res.json();
       if (data.success) {
         setListings(data.data || []);
@@ -175,6 +300,7 @@ export default function App() {
       setIsAddModalOpen(false);
       setRoomToEdit(null);
       setRoomToDeleteRequest(null);
+      setRoomPendingDelete(null);
       setViewMode('grid');
       setStatusFilter('all');
       setPendingAppsCount(0);
@@ -196,6 +322,18 @@ export default function App() {
     if (canViewAllRooms) return listings;
     return listings.filter(isRoomAvailable);
   }, [listings, canViewAllRooms]);
+
+  // If user clicked a specific featured/recent room card on HomePage (/rooms?room=<id>), open its 3-part video tour automatically
+  useEffect(() => {
+    if (!isRoomsPage || !pendingRoomIdFromUrl || roleVisibleListings.length === 0) return;
+    const matched = roleVisibleListings.find((r) => r.id === pendingRoomIdFromUrl);
+    if (matched) {
+      setSelectedRoom(matched);
+      setActiveVideoRoom(matched);
+      setRecentRooms(recordRecentRoom(matched));
+      setPendingRoomIdFromUrl(null);
+    }
+  }, [isRoomsPage, pendingRoomIdFromUrl, roleVisibleListings]);
 
   // Compute minimum and maximum listing rent
   const { minListingRent, maxListingRent } = useMemo(() => {
@@ -314,6 +452,9 @@ export default function App() {
       acRoom: false,
       waterGeyser: false
     });
+    if (typeof window !== 'undefined' && isRoomsPage && window.location.search) {
+      window.history.replaceState({}, '', '/rooms');
+    }
   };
 
   // Filtered and sorted listings
@@ -423,6 +564,9 @@ export default function App() {
   // Stable memoized callbacks so React.memo on PriceTierCarousel & RoomCard avoids redundant re-renders
   const handleWatchVideo = useCallback((room) => {
     setActiveVideoRoom(room);
+    if (room?.id) {
+      setRecentRooms(recordRecentRoom(room));
+    }
   }, []);
 
   const handleEditRoom = useCallback((room) => {
@@ -458,28 +602,77 @@ export default function App() {
     }
   }, []);
 
-  // Handler for deleting a listing
-  const handleDeleteListing = useCallback(async (id) => {
-    if (!window.confirm('Are you sure you want to delete this room listing?')) {
-      return;
+  // Immediately remove a deleted listing from local state/cache and invalidate PWA/SW API caches
+  const handleListingDeletedLocally = useCallback(async (id) => {
+    setListings(prev => prev.filter(item => item.id !== id));
+    setRecentRooms(removeRecentRoom(id));
+    setSelectedRoom(prev => (prev?.id === id ? null : prev));
+    setActiveVideoRoom(prev => (prev?.id === id ? null : prev));
+    await invalidateListingsCache();
+    if (isAdmin) {
+      fetchPendingCount();
     }
+  }, [isAdmin]);
+
+  // Open clear confirmation dialog before permanently deleting a listing across Cloudinary + Neon Postgres
+  const handleDeleteListing = useCallback((idOrRoom) => {
+    const targetRoom = typeof idOrRoom === 'object' && idOrRoom !== null
+      ? idOrRoom
+      : listings.find(item => item.id === idOrRoom) || { id: idOrRoom, title: 'this room listing' };
+    setRoomPendingDelete(targetRoom);
+  }, [listings]);
+
+  // Execute strict atomic-style cascade DELETE /api/listings/:id
+  const confirmDeleteListing = useCallback(async () => {
+    if (!roomPendingDelete || isDeletingListing) return;
+    const targetId = roomPendingDelete.id;
+    const targetTitle = roomPendingDelete.title || 'Room listing';
+    setIsDeletingListing(true);
 
     try {
-      const res = await fetch(`/api/listings/${id}`, {
-        method: 'DELETE'
+      const res = await fetch(`/api/listings/${targetId}`, {
+        method: 'DELETE',
+        cache: 'no-store'
       });
-      const data = await res.json();
-      if (data.success) {
-        setListings(prev => prev.filter(item => item.id !== id));
-        setSelectedRoom(prev => (prev?.id === id ? null : prev));
+
+      if (res.status === 204) {
+        setRoomPendingDelete(null);
+        await handleListingDeletedLocally(targetId);
+        showToast({
+          type: 'success',
+          title: 'Listing Permanently Deleted',
+          message: `"${targetTitle}", its 3-part video walkthrough, and photos were removed from Neon Postgres and Cloudinary.`
+        });
+        return;
+      }
+
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setRoomPendingDelete(null);
+        await handleListingDeletedLocally(targetId);
+        showToast({
+          type: 'success',
+          title: 'Listing Permanently Deleted',
+          message: data.message || `"${targetTitle}", its 3-part video walkthrough, and photos were removed from Neon Postgres and Cloudinary.`
+        });
       } else {
-        alert(data.message || 'Error deleting listing');
+        showToast({
+          type: 'error',
+          title: 'Deletion Failed',
+          message: data.message || data.error || `Could not delete "${targetTitle}" (HTTP ${res.status}).`
+        });
       }
     } catch (err) {
-      console.error(err);
-      alert('Failed to connect to server');
+      console.error('Error deleting listing:', err);
+      showToast({
+        type: 'error',
+        title: 'Deletion Failed',
+        message: 'Could not reach the backend server to complete Cloudinary and Neon Postgres deletion.'
+      });
+    } finally {
+      setIsDeletingListing(false);
     }
-  }, []);
+  }, [roomPendingDelete, isDeletingListing, handleListingDeletedLocally, showToast]);
 
   // Agent Deletion Request Handlers
   const handleOpenDeleteRequest = useCallback((room) => {
@@ -523,9 +716,9 @@ export default function App() {
   const effectiveViewMode = canAccessMap ? viewMode : 'grid';
 
   return (
-    <div className={`min-h-[100dvh] w-full flex flex-col selection:bg-blue-100 selection:text-blue-900 dark:selection:bg-[#10B981]/30 dark:selection:text-emerald-100 pb-[calc(6rem+env(safe-area-inset-bottom))] transition-colors duration-150 ${
-      isAgent ? 'offcampus-agent-bg text-slate-900 dark:text-slate-100' : 'offcampus-ambient-bg text-slate-900 dark:text-slate-100'
-    }`}>
+    <div className={`relative min-h-[100dvh] w-full flex flex-col selection:bg-[#ED3A56]/15 selection:text-[#1F2937] dark:selection:bg-[#ED3A56]/30 dark:selection:text-white ${
+      isHomePage ? 'pb-0 bg-[#FFFFFF] dark:bg-[#0B1120] text-[#1F2937] dark:text-[#F8FAFC]' : 'pb-[calc(6rem+env(safe-area-inset-bottom))] ' + (isAgent ? 'offcampus-agent-bg text-slate-900 dark:text-slate-100' : 'offcampus-ambient-bg text-slate-900 dark:text-slate-100')
+    } transition-colors duration-200`}>
       
       {/* Top Navbar with Auth & Admin Controls */}
       <Navbar
@@ -538,6 +731,10 @@ export default function App() {
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         totalListings={roleVisibleListings.length}
+        isHomePage={isHomePage}
+        isRoomsPage={isRoomsPage}
+        onNavigateHome={navigateToHome}
+        onNavigateRooms={navigateToRooms}
       />
 
       {/* Agent Active Workspace Banner with Glowing Agent Name */}
@@ -580,28 +777,42 @@ export default function App() {
         </div>
       )}
 
-      {/* Filter and Amenities Control Bar */}
-      <FilterBar
-        selectedBudget={selectedBudget}
-        setSelectedBudget={setSelectedBudget}
-        statusFilter={statusFilter}
-        setStatusFilter={setStatusFilter}
-        canManageStatusFilter={canViewAllRooms}
-        filters={filters}
-        setFilters={setFilters}
-        priceSearch={priceSearch}
-        setPriceSearch={setPriceSearch}
-        priceBoundaryMessage={boundaryMessage}
-        minListingRent={minListingRent}
-        maxListingRent={maxListingRent}
-        sortBy={sortBy}
-        setSortBy={setSortBy}
-        onResetFilters={handleResetFilters}
-        activeFilterCount={activeFilterCount}
-      />
+      {isHomePage ? (
+        <HomePage
+          listings={roleVisibleListings}
+          recentRooms={recentRooms}
+          loading={loading}
+          onNavigateRooms={navigateToRooms}
+          onOpenBecomeAgent={handleOpenBecomeAgent}
+          onOpenAuthModal={openAuthModal}
+          onOpenAddModal={handleOpenAddModal}
+          isAuthenticated={isAuthenticated}
+          canViewAllRooms={canViewAllRooms}
+        />
+      ) : (
+        <>
+          {/* Filter and Amenities Control Bar */}
+          <FilterBar
+            selectedBudget={selectedBudget}
+            setSelectedBudget={setSelectedBudget}
+            statusFilter={statusFilter}
+            setStatusFilter={setStatusFilter}
+            canManageStatusFilter={canViewAllRooms}
+            filters={filters}
+            setFilters={setFilters}
+            priceSearch={priceSearch}
+            setPriceSearch={setPriceSearch}
+            priceBoundaryMessage={boundaryMessage}
+            minListingRent={minListingRent}
+            maxListingRent={maxListingRent}
+            sortBy={sortBy}
+            setSortBy={setSortBy}
+            onResetFilters={handleResetFilters}
+            activeFilterCount={activeFilterCount}
+          />
 
-      {/* Main Content Area (overflow-x-clip lives here on sibling <main>, never on sticky <header> ancestors) */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-clip">
+          {/* Main Content Area (overflow-x-clip lives here on sibling <main>, never on sticky <header> ancestors) */}
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-clip">
         
         {/* Dynamic Boundary Notice when price search exceeds max or min listing */}
         {boundaryMessage && (
@@ -807,7 +1018,9 @@ export default function App() {
           </div>
         )}
 
-      </main>
+          </main>
+        </>
+      )}
 
       {/* Floating Widgets (WhatsApp, View Mode Switcher, Calculator) */}
       <FloatingAgentWidget
@@ -867,6 +1080,8 @@ export default function App() {
             listings={listings}
             onUpdateRoomStatus={handleUpdateRoomStatus}
             onRefreshListings={fetchListings}
+            onListingDeleted={handleListingDeletedLocally}
+            onShowToast={showToast}
           />
         )}
 
@@ -902,6 +1117,119 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      {/* Permanent Listing Deletion Confirmation Modal (Web & PWA) */}
+      <ModalPortal
+        isOpen={Boolean(roomPendingDelete)}
+        tier="nested"
+        onClose={() => {
+          if (!isDeletingListing) setRoomPendingDelete(null);
+        }}
+        closeOnEscape={!isDeletingListing}
+      >
+        {roomPendingDelete && (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Confirm Permanent Listing Deletion"
+            onClick={(e) => {
+              if (!isDeletingListing && e.target === e.currentTarget) {
+                setRoomPendingDelete(null);
+              }
+            }}
+            className="fixed inset-0 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in"
+          >
+            <div className="bg-white dark:bg-[#141D2F] text-slate-900 dark:text-slate-100 rounded-3xl p-5 sm:p-6 max-w-md w-full shadow-2xl border border-rose-200 dark:border-rose-500/30 space-y-4 animate-in zoom-in-95">
+              <div className="flex items-start gap-3">
+                <div className="h-11 w-11 rounded-2xl bg-rose-100 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-base font-black text-slate-900 dark:text-white leading-tight">
+                    Permanently Delete Room Listing?
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 truncate">
+                    {roomPendingDelete.title || roomPendingDelete.id}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-900 dark:text-rose-200 leading-relaxed space-y-1.5">
+                <p className="font-bold">
+                  This action cannot be undone.
+                </p>
+                <p>
+                  The room listing, its <strong>3-part video walkthrough (Sleeping Room, Kitchen, Washing Room)</strong>, and all <strong>photos</strong> will be permanently deleted from <strong>Neon PostgreSQL</strong> and <strong>Cloudinary</strong>.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setRoomPendingDelete(null)}
+                  disabled={isDeletingListing}
+                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDeleteListing}
+                  disabled={isDeletingListing}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-md shadow-rose-600/25 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {isDeletingListing ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Deleting Media &amp; DB...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Permanently Delete</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </ModalPortal>
+
+      {/* Global Status / Error Toast Notification (renders above all modals) */}
+      <ModalPortal isOpen={Boolean(toast)} tier="critical" closeOnEscape={false}>
+        {toast && (
+          <div className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-sm pointer-events-none flex justify-end">
+            <div
+              role="status"
+              aria-live="polite"
+              className={`pointer-events-auto w-full rounded-2xl p-3.5 shadow-2xl border flex items-start gap-2.5 animate-in fade-in slide-in-from-bottom-4 ${
+                toast.type === 'error'
+                  ? 'bg-rose-950 text-rose-50 border-rose-500/50'
+                  : 'bg-[#141D2F] text-emerald-50 border-[#10B981]/45'
+              }`}
+            >
+              {toast.type === 'error' ? (
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0 flex-1 text-xs">
+                <p className="font-extrabold leading-tight">{toast.title}</p>
+                <p className="text-[11px] opacity-90 mt-0.5 leading-snug break-words">{toast.message}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                aria-label="Dismiss notification"
+                className="p-1 rounded-lg hover:bg-white/10 text-white/70 hover:text-white cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalPortal>
 
       {/* Instant Session Revocation & Auto-Logout Modal (Portal tier: critical) */}
       <ModalPortal isOpen={Boolean(revocationNotice)} tier="critical" closeOnEscape={false}>

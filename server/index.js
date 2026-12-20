@@ -4,9 +4,27 @@ import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
-import { exec } from 'child_process';
 import dotenv from 'dotenv';
 import { v2 as cloudinary } from 'cloudinary';
+import { pool, withTransaction } from './db/pool.js';
+import {
+  cleanPhone,
+  isPhoneMatch,
+  sanitizeUser,
+  mapUserRow,
+  mapApplicationRow,
+  mapDeleteRequestRow,
+  mapCredentialAlertRow,
+  getAllUsers,
+  findUserById,
+  findUserByToken,
+  findUserByTokenOrId,
+  findUserByPhone,
+  reactivateUserSuspension,
+  getAllListings,
+  getListingById,
+  getListingMediaRows
+} from './db/queries.js';
 
 dotenv.config();
 
@@ -16,16 +34,10 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = process.env.PORT || 5000;
 
-// Configure Cloudinary for permanent cloud video & image storage (active account: zz1bajze)
-const CLOUDINARY_CLOUD_NAME = (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_CLOUD_NAME !== 'v1iyctik')
-  ? process.env.CLOUDINARY_CLOUD_NAME
-  : 'zz1bajze';
-const CLOUDINARY_API_KEY = (process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_CLOUD_NAME !== 'v1iyctik')
-  ? process.env.CLOUDINARY_API_KEY
-  : '';
-const CLOUDINARY_API_SECRET = (process.env.CLOUDINARY_API_SECRET && process.env.CLOUDINARY_CLOUD_NAME !== 'v1iyctik')
-  ? process.env.CLOUDINARY_API_SECRET
-  : '';
+// Configure Cloudinary strictly from environment variables for 3-part video/image uploads
+const CLOUDINARY_CLOUD_NAME = process.env.CLOUDINARY_CLOUD_NAME?.trim() || '';
+const CLOUDINARY_API_KEY = process.env.CLOUDINARY_API_KEY?.trim() || '';
+const CLOUDINARY_API_SECRET = process.env.CLOUDINARY_API_SECRET?.trim() || '';
 
 const isCloudinaryConfigured = Boolean(
   CLOUDINARY_CLOUD_NAME &&
@@ -40,44 +52,73 @@ if (isCloudinaryConfigured) {
     api_secret: CLOUDINARY_API_SECRET,
     secure: true
   });
-  console.log(`[Cloudinary] Connected to cloud: ${CLOUDINARY_CLOUD_NAME}`);
+  console.log(`[Cloudinary] Media storage connected to cloud: ${CLOUDINARY_CLOUD_NAME}`);
 } else {
   console.log('[Cloudinary] Missing credentials, using local disk uploads.');
 }
 
-// Cloudinary upload helper
-const uploadFileToCloudinary = async (localFilePath, resourceType = 'auto', folder = 'unistay_rooms') => {
+// Cloudinary media upload helper — strictly for video and image assets (returns url + publicId)
+const TRANSIENT_NET_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'EAI_AGAIN', 'ENOTFOUND']);
+
+const uploadFileToCloudinary = async (localFilePath, resourceType = 'image', folder = 'unistay_rooms') => {
+  if (!['video', 'image'].includes(resourceType)) {
+    throw new Error(`Unsupported Cloudinary media resourceType: ${resourceType}`);
+  }
   if (!isCloudinaryConfigured || !fs.existsSync(localFilePath)) {
     return null;
   }
-  try {
-    const uploadOptions = {
-      resource_type: resourceType,
-      folder: folder,
-      chunk_size: 10000000
-    };
 
-    // For video tour walkthroughs: strip audio to reduce file size, save storage & bandwidth, and mute by default
-    if (resourceType === 'video') {
-      uploadOptions.audio_codec = 'none'; // Strips audio stream completely from the stored video
-      uploadOptions.quality = 'auto:good'; // Automatic visual compression
-      uploadOptions.fetch_format = 'auto'; // Optimize format for web streaming
-    }
+  const uploadOptions = {
+    resource_type: resourceType,
+    folder,
+    timeout: 300000
+  };
 
-    const uploadResult = await cloudinary.uploader.upload(localFilePath, uploadOptions);
-    // Remove local temp file after cloud upload succeeds
-    try {
-      if (fs.existsSync(localFilePath)) {
-        fs.unlinkSync(localFilePath);
-      }
-    } catch (e) {
-      console.warn('Could not remove temporary local upload:', e.message);
-    }
-    return uploadResult.secure_url;
-  } catch (err) {
-    console.error(`[Cloudinary] Upload failed for ${localFilePath}:`, err);
-    return null;
+  if (resourceType === 'video') {
+    uploadOptions.chunk_size = 6000000; // 6MB chunks for reliable large video uploads
+    uploadOptions.audio_codec = 'none';
+    uploadOptions.quality = 'auto:good';
+    uploadOptions.fetch_format = 'auto';
   }
+
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const uploadResult = resourceType === 'video'
+        ? await new Promise((resolve, reject) => {
+            cloudinary.uploader.upload_large(localFilePath, uploadOptions, (err, result) => {
+              if (err) return reject(err);
+              resolve(result);
+            });
+          })
+        : await cloudinary.uploader.upload(localFilePath, uploadOptions);
+
+      // Remove local temp file after cloud upload succeeds
+      try {
+        if (fs.existsSync(localFilePath)) {
+          fs.unlinkSync(localFilePath);
+        }
+      } catch (e) {
+        console.warn('Could not remove temporary local upload:', e.message);
+      }
+
+      return {
+        url: uploadResult.secure_url,
+        publicId: uploadResult.public_id || null,
+        resourceType: uploadResult.resource_type || resourceType
+      };
+    } catch (err) {
+      const errCode = err?.code || err?.error?.code;
+      const isTransient = TRANSIENT_NET_CODES.has(errCode) || err?.http_code === 499 || err?.http_code >= 500;
+      console.error(`[Cloudinary] Upload attempt ${attempt}/${maxAttempts} failed for ${path.basename(localFilePath)}:`, err?.message || errCode || err);
+      if (attempt < maxAttempts && isTransient) {
+        await new Promise((r) => setTimeout(r, attempt * 1500));
+        continue;
+      }
+      return null;
+    }
+  }
+  return null;
 };
 
 // Automatically ensure Cloudinary video URLs deliver without audio (ac_none) and optimized (q_auto)
@@ -94,19 +135,17 @@ const parseCloudinaryUrl = (url) => {
   if (!url || typeof url !== 'string' || !url.includes('cloudinary.com')) return null;
   try {
     const cleanUrl = url.split('?')[0].split('#')[0];
-    const match = cleanUrl.match(/cloudinary\.com\/[^/]+\/(image|video|raw)\/upload\/(.+)$/);
+    const match = cleanUrl.match(/cloudinary\.com\/[^/]+\/(image|video)\/upload\/(.+)$/);
     if (!match) return null;
 
     const resourceType = match[1];
-    let pathAfterUpload = match[2];
+    const pathAfterUpload = match[2];
 
-    // If version exists (v\d+/), everything after v\d+/ is the publicId!
     const versionMatch = pathAfterUpload.match(/(?:^|\/)v\d+\/(.+)$/);
     let publicIdWithExt = '';
     if (versionMatch) {
       publicIdWithExt = versionMatch[1];
     } else {
-      // If no version segment, skip transformation segments (segments with commas or standard parameter prefixes)
       const parts = pathAfterUpload.split('/');
       const cleanParts = [];
       let foundContent = false;
@@ -120,7 +159,6 @@ const parseCloudinaryUrl = (url) => {
       publicIdWithExt = cleanParts.join('/');
     }
 
-    // Strip extension (e.g. .mp4, .jpg, .webm, .mov)
     const publicId = publicIdWithExt.replace(/\.[a-zA-Z0-9]+$/, '');
 
     return {
@@ -133,78 +171,204 @@ const parseCloudinaryUrl = (url) => {
   }
 };
 
-// Delete video or photo asset from Cloudinary (and clean local file if local)
-const deleteFromCloudinary = async (url) => {
-  if (!url || typeof url !== 'string') return false;
+class MediaPurgeError extends Error {
+  constructor(message, { statusCode = 502, failedAssets = [] } = {}) {
+    super(message);
+    this.name = 'MediaPurgeError';
+    this.statusCode = statusCode;
+    this.failedAssets = failedAssets;
+  }
+}
+
+const isAdminRole = (role) => role === 'admin' || role === 'super_admin';
+
+// Strictly delete a single video or image asset from Cloudinary (prefers stored public_id from listing_media; falls back to URL parsing).
+// Succeeds on result === 'ok' or 'not found' (404). Throws MediaPurgeError on auth/5xx/network failures so DB deletion aborts instead of orphaning cloud files.
+const deleteFromCloudinaryStrict = async (target) => {
+  if (!target) return { outcome: 'skipped' };
+
+  const url = typeof target === 'string' ? target : target.url;
+  const storedPublicId = typeof target === 'object' ? (target.publicId || target.public_id || null) : null;
+  const storedResourceType = typeof target === 'object' ? (target.mediaKind || target.media_kind || null) : null;
 
   // Handle local uploaded files (/uploads/videos/... or /uploads/images/...)
-  if (url.startsWith('/uploads/')) {
+  if (url && typeof url === 'string' && url.startsWith('/uploads/')) {
     const localPath = path.join(__dirname, '..', 'public', url);
     if (fs.existsSync(localPath)) {
       try {
         fs.unlinkSync(localPath);
         console.log(`[Storage] Deleted local media file: ${localPath}`);
-        return true;
+        return { outcome: 'deleted_local', path: url };
       } catch (err) {
-        console.warn(`[Storage] Error deleting local file ${localPath}:`, err.message);
+        console.error(`[Storage] Failed to delete local media file ${localPath}:`, err.message);
+        throw new MediaPurgeError(`Failed to delete local media file: ${err.message}`, {
+          statusCode: 500,
+          failedAssets: [{ url, reason: err.message }]
+        });
       }
     }
-    return false;
+    return { outcome: 'not_found_local', path: url };
   }
 
-  if (!isCloudinaryConfigured || !url.includes('cloudinary.com')) return false;
+  // Parse public_id and resource_type from Cloudinary URL if not stored in listing_media
+  let publicId = storedPublicId;
+  let resourceType = storedResourceType;
+  const isCloudinaryAsset = Boolean(publicId) || Boolean(url && typeof url === 'string' && url.includes('cloudinary.com'));
 
-  const parsed = parseCloudinaryUrl(url);
-  if (!parsed || !parsed.publicId) {
-    console.warn(`[Cloudinary] Could not parse public ID from URL: ${url}`);
-    return false;
+  if (!isCloudinaryAsset) {
+    // External non-Cloudinary placeholder (e.g., default stock cover image)
+    return { outcome: 'skipped_external', url };
   }
 
-  try {
-    const res = await cloudinary.uploader.destroy(parsed.publicId, {
-      resource_type: parsed.resourceType,
-      invalidate: true // Purge from CDN edge caches immediately
+  if ((!publicId || !resourceType) && url && typeof url === 'string' && url.includes('cloudinary.com')) {
+    const parsed = parseCloudinaryUrl(url);
+    if (parsed) {
+      publicId = publicId || parsed.publicId;
+      resourceType = resourceType || parsed.resourceType;
+    }
+  }
+
+  if (!publicId) {
+    console.warn(`[Cloudinary] Could not parse public_id from Cloudinary URL: ${url}`);
+    throw new MediaPurgeError('Could not determine Cloudinary public_id for listing media asset.', {
+      statusCode: 502,
+      failedAssets: [{ url, reason: 'unparseable_public_id' }]
     });
-    console.log(`[Cloudinary] Deleted asset: "${parsed.publicId}" (${parsed.resourceType}) -> result: ${res.result}`);
-    return res.result === 'ok';
-  } catch (err) {
-    console.error(`[Cloudinary] Error deleting asset ${parsed.publicId}:`, err);
-    return false;
+  }
+
+  if (!isCloudinaryConfigured) {
+    throw new MediaPurgeError('Cloudinary credentials are not configured; aborting delete to prevent orphaned cloud media.', {
+      statusCode: 503,
+      failedAssets: [{ publicId, url, reason: 'cloudinary_not_configured' }]
+    });
+  }
+
+  const effectiveType = ['video', 'image'].includes(resourceType) ? resourceType : 'image';
+  const maxAttempts = 2;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const res = await cloudinary.uploader.destroy(publicId, {
+        resource_type: effectiveType,
+        invalidate: true
+      });
+      const result = String(res?.result || '').toLowerCase();
+      console.log(`[Cloudinary] Destroy "${publicId}" (${effectiveType}) -> result: ${result || 'unknown'}`);
+
+      if (result === 'ok') {
+        return { outcome: 'deleted', publicId, resourceType: effectiveType };
+      }
+      if (result === 'not found') {
+        return { outcome: 'not_found', publicId, resourceType: effectiveType };
+      }
+
+      throw new MediaPurgeError(
+        `Cloudinary destroy returned unexpected result "${res?.result}" for ${publicId}.`,
+        {
+          statusCode: 502,
+          failedAssets: [{ publicId, resourceType: effectiveType, result: res?.result }]
+        }
+      );
+    } catch (err) {
+      if (err instanceof MediaPurgeError) {
+        throw err;
+      }
+      const httpCode = Number(err?.http_code || err?.error?.http_code || 0);
+      const errMsg = String(err?.message || err?.error?.message || 'Cloudinary API error');
+      const errCode = err?.code || err?.error?.code;
+
+      // 404 / Not Found means asset is already deleted on Cloudinary — safe to proceed
+      if (httpCode === 404 || errMsg.toLowerCase().includes('not found')) {
+        console.log(`[Cloudinary] Asset "${publicId}" (${effectiveType}) already not found (404).`);
+        return { outcome: 'not_found', publicId, resourceType: effectiveType };
+      }
+
+      const isTransient = TRANSIENT_NET_CODES.has(errCode);
+      if (attempt < maxAttempts && isTransient) {
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
+
+      console.error(`[Cloudinary] Strict destroy FAILED for "${publicId}" (${effectiveType}):`, err);
+      throw new MediaPurgeError(
+        `Failed to delete media "${publicId}" from Cloudinary (${httpCode || errCode || 'error'}): ${errMsg}`,
+        {
+          statusCode: httpCode === 401 || httpCode === 403 ? 502 : (httpCode >= 500 ? 502 : 502),
+          failedAssets: [{ publicId, resourceType: effectiveType, httpCode: httpCode || null, reason: errMsg }]
+        }
+      );
+    }
   }
 };
 
-// Purge all media belonging to a room listing (videoTree nodes, videoUrl, images)
-const purgeListingMedia = async (listing) => {
-  if (!listing) return;
-  const urlsToDelete = new Set();
-  if (listing.videoUrl) urlsToDelete.add(listing.videoUrl);
-  if (listing.videoTree) {
-    if (listing.videoTree.root?.url) urlsToDelete.add(listing.videoTree.root.url);
-    if (listing.videoTree.left?.url) urlsToDelete.add(listing.videoTree.left.url);
-    if (listing.videoTree.right?.url) urlsToDelete.add(listing.videoTree.right.url);
+// Strictly collect and purge ALL media belonging to a room listing (listing_media rows + videoUrl/videoTree/images fallback).
+// Aborts and throws MediaPurgeError on any non-404 Cloudinary error so DB rows are never deleted while cloud media remains orphaned.
+const purgeListingMediaStrict = async (mediaRows = [], listing = null) => {
+  const seenKeys = new Set();
+  const targets = [];
+
+  for (const row of mediaRows) {
+    const parsedFromUrl = row.url ? parseCloudinaryUrl(row.url) : null;
+    const resolvedPublicId = row.public_id || parsedFromUrl?.publicId || null;
+    const resolvedKind = row.media_kind || parsedFromUrl?.resourceType || null;
+    const key = resolvedPublicId ? `pid:${resolvedKind || 'auto'}:${resolvedPublicId}` : `url:${row.url}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      targets.push({
+        url: row.url,
+        publicId: resolvedPublicId,
+        mediaKind: resolvedKind
+      });
+    }
   }
-  if (Array.isArray(listing.images)) {
-    listing.images.forEach(img => img && urlsToDelete.add(img));
+
+  // Fallback for any URLs on the listing object not covered by listing_media rows
+  if (listing) {
+    const fallbackEntries = [
+      { url: listing.videoUrl, mediaKind: 'video' },
+      { url: listing.videoTree?.root?.url, mediaKind: 'video' },
+      { url: listing.videoTree?.left?.url, mediaKind: 'video' },
+      { url: listing.videoTree?.right?.url, mediaKind: 'video' },
+      ...(Array.isArray(listing.images) ? listing.images.map(url => ({ url, mediaKind: 'image' })) : [])
+    ].filter(entry => Boolean(entry.url));
+
+    for (const entry of fallbackEntries) {
+      const parsed = parseCloudinaryUrl(entry.url);
+      const resolvedPublicId = parsed?.publicId || null;
+      const resolvedKind = parsed?.resourceType || entry.mediaKind;
+      const key = resolvedPublicId ? `pid:${resolvedKind}:${resolvedPublicId}` : `url:${entry.url}`;
+      const alreadyCovered = seenKeys.has(key) || targets.some(t => t.url === entry.url);
+      if (!alreadyCovered) {
+        seenKeys.add(key);
+        targets.push({
+          url: entry.url,
+          publicId: resolvedPublicId,
+          mediaKind: resolvedKind
+        });
+      }
+    }
   }
-  for (const mediaUrl of urlsToDelete) {
-    await deleteFromCloudinary(mediaUrl);
+
+  const outcomes = [];
+  for (const target of targets) {
+    const res = await deleteFromCloudinaryStrict(target);
+    outcomes.push(res);
   }
+
+  return {
+    totalChecked: targets.length,
+    deletedCount: outcomes.filter(o => o.outcome === 'deleted' || o.outcome === 'deleted_local').length,
+    notFoundCount: outcomes.filter(o => o.outcome === 'not_found' || o.outcome === 'not_found_local').length,
+    outcomes
+  };
 };
 
-// Ensure directories exist
-const dataDir = path.join(__dirname, 'data');
-const listingsFilePath = path.join(dataDir, 'listings.json');
-const listingsBackupFilePath = path.join(dataDir, 'listings_backup.json');
-const usersFilePath = path.join(dataDir, 'users.json');
-const applicationsFilePath = path.join(dataDir, 'agent_applications.json');
-const deleteRequestsFilePath = path.join(dataDir, 'delete_requests.json');
-const credentialAlertsFilePath = path.join(dataDir, 'credential_alerts.json');
-
+// Ensure local temporary upload directories exist (for multer staging before Cloudinary upload)
 const uploadsDir = path.join(__dirname, '..', 'public', 'uploads');
 const videoUploadsDir = path.join(uploadsDir, 'videos');
 const imageUploadsDir = path.join(uploadsDir, 'images');
 
-[dataDir, uploadsDir, videoUploadsDir, imageUploadsDir].forEach(dir => {
+[uploadsDir, videoUploadsDir, imageUploadsDir].forEach(dir => {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -236,385 +400,18 @@ const upload = multer({
 app.use(cors());
 app.use(express.json());
 
-// Serve static uploads
+// Serve static local uploads fallback
 app.use('/uploads', express.static(uploadsDir));
 
-// JSON File Helpers
-const readJsonFile = (filePath, fallback = []) => {
-  try {
-    if (!fs.existsSync(filePath)) {
-      fs.writeFileSync(filePath, JSON.stringify(fallback, null, 2), 'utf8');
-      return fallback;
-    }
-    let data = fs.readFileSync(filePath, 'utf8');
-    if (data) {
-      data = data.replace(/^\uFEFF/, '').trim();
-    }
-    return JSON.parse(data || '[]');
-  } catch (err) {
-    console.error(`Error reading ${filePath}:`, err);
-    return fallback;
-  }
-};
-
-// Asynchronously synchronize persistent database backup to Cloudinary as raw asset
-const syncDatabaseToCloudinary = async (filePath) => {
-  if (!isCloudinaryConfigured || !fs.existsSync(filePath)) return;
-  try {
-    const baseName = path.basename(filePath);
-    const publicId = `unistay_database/${baseName}`;
-    await cloudinary.uploader.upload(filePath, {
-      resource_type: 'raw',
-      public_id: publicId,
-      overwrite: true,
-      invalidate: true
-    });
-    console.log(`[Cloudinary Database] Synchronized ${baseName} to cloud storage`);
-  } catch (err) {
-    console.warn(`[Cloudinary Database] Failed to sync ${filePath}:`, err.message);
-  }
-};
-
-let gitSyncTimeout = null;
-
-// Synchronize backup file to GitHub (using GitHub API if GITHUB_TOKEN is available, or git CLI)
-const syncToGitHubBackup = async (reason = 'auto-sync') => {
-  try {
-    if (!fs.existsSync(listingsBackupFilePath)) return { success: false, message: 'Backup file missing' };
-    const backupContent = fs.readFileSync(listingsBackupFilePath, 'utf8');
-    const parsed = JSON.parse(backupContent);
-    console.log(`[GitHub Backup] Initiating backup sync (${parsed.length} listings, reason: ${reason})...`);
-
-    // Method 1: If GITHUB_TOKEN is provided (works on Render, Docker, Cloud containers without local git auth)
-    const githubToken = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
-    const repoOwner = 'Progress-bill';
-    const repoName = 'Uni-stay-student-housing';
-    const filePathInRepo = 'server/data/listings_backup.json';
-
-    if (githubToken) {
-      try {
-        const getUrl = `https://api.github.com/repos/${repoOwner}/${repoName}/contents/${filePathInRepo}`;
-        const getRes = await fetch(getUrl, {
-          headers: {
-            'Authorization': `Bearer ${githubToken}`,
-            'Accept': 'application/vnd.github.v3+json',
-            'User-Agent': 'UniStay-Backend-Sync'
-          }
-        });
-        let currentSha = null;
-        if (getRes.ok) {
-          const fileInfo = await getRes.json();
-          currentSha = fileInfo.sha;
-        }
-
-        const putRes = await fetch(getUrl, {
-          method: 'PUT',
-          headers: {
-            'Authorization': `Bearer ${githubToken}`,
-            'Accept': 'application/vnd.github.v3+json',
-            'User-Agent': 'UniStay-Backend-Sync',
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            message: `chore: update listings backup in GitHub (${parsed.length} listings) [skip ci]`,
-            content: Buffer.from(backupContent).toString('base64'),
-            sha: currentSha || undefined,
-            branch: 'main'
-          })
-        });
-
-        if (putRes.ok) {
-          console.log('[GitHub Backup] Successfully pushed listings_backup.json to GitHub repository via API!');
-          return { success: true, method: 'github_api', message: 'Backup successfully pushed to GitHub repository' };
-        } else {
-          const errData = await putRes.json().catch(() => ({}));
-          console.warn('[GitHub Backup] GitHub API update note:', errData.message);
-        }
-      } catch (apiErr) {
-        console.warn('[GitHub Backup] GitHub API error:', apiErr.message);
-      }
-    }
-
-    // Method 2: Git CLI (works on local development machine or environments with git push access)
-    return new Promise((resolve) => {
-      exec(
-        'git add server/data/listings_backup.json server/data/listings.json && git commit -m "chore: auto-backup listings to GitHub [skip ci]" && git push origin main',
-        { cwd: path.join(__dirname, '..') },
-        (error, stdout, stderr) => {
-          if (error) {
-            console.log('[GitHub Backup] Local git CLI note:', stderr?.trim() || error.message);
-            resolve({ success: false, method: 'git_cli', note: stderr?.trim() || error.message });
-          } else {
-            console.log('[GitHub Backup] Git CLI push succeeded to GitHub origin main!');
-            resolve({ success: true, method: 'git_cli', message: 'Successfully committed and pushed to GitHub' });
-          }
-        }
-      );
-    });
-  } catch (err) {
-    console.error('[GitHub Backup] Failed to synchronize to GitHub:', err);
-    return { success: false, error: err.message };
-  }
-};
-
-// Debounced trigger so editing multiple fields doesn't trigger 10 commits in 5 seconds
-const triggerDebouncedGitHubSync = () => {
-  if (gitSyncTimeout) clearTimeout(gitSyncTimeout);
-  gitSyncTimeout = setTimeout(() => {
-    syncToGitHubBackup('debounced-update');
-  }, 25000); // 25 seconds after last modification
-};
-
-const writeJsonFile = (filePath, data) => {
-  try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
-
-    // If listings are updated, mirror to listings_backup.json and trigger GitHub sync
-    if (filePath === listingsFilePath) {
-      try {
-        fs.writeFileSync(listingsBackupFilePath, JSON.stringify(data, null, 2), 'utf8');
-      } catch (bErr) {
-        console.warn('Could not mirror listings_backup.json:', bErr.message);
-      }
-      triggerDebouncedGitHubSync();
-    }
-
-    // Asynchronously synchronize persistent database backup to Cloudinary
-    syncDatabaseToCloudinary(filePath);
-    return true;
-  } catch (err) {
-    console.error(`Error saving ${filePath}:`, err);
-    return false;
-  }
-};
-
-// Restore persistent database from Cloudinary storage and GitHub backup on boot
-const initDatabaseFromCloud = async () => {
-  try {
-    // Step 1: Immediate fallback from repository backup if local listings are empty or <= 3
-    const currentListings = readJsonFile(listingsFilePath, []);
-    const backupListings = readJsonFile(listingsBackupFilePath, []);
-    if (Array.isArray(backupListings) && backupListings.length > currentListings.length) {
-      fs.writeFileSync(listingsFilePath, JSON.stringify(backupListings, null, 2), 'utf8');
-      console.log(`[GitHub Backup] Loaded ${backupListings.length} listings from repository listings_backup.json`);
-    }
-
-    if (!isCloudinaryConfigured) return;
-
-    // Step 2: Check Cloudinary persistent raw database backups
-    console.log('[Cloudinary Database] Checking persistent cloud database backups...');
-    const filesToSync = [
-      { name: 'listings.json', path: listingsFilePath },
-      { name: 'users.json', path: usersFilePath },
-      { name: 'agent_applications.json', path: applicationsFilePath },
-      { name: 'delete_requests.json', path: deleteRequestsFilePath }
-    ];
-
-    for (const item of filesToSync) {
-      try {
-        const publicId = `unistay_database/${item.name}`;
-        const resource = await cloudinary.api.resource(publicId, { resource_type: 'raw' });
-        if (resource && resource.secure_url) {
-          const res = await fetch(resource.secure_url);
-          if (res.ok) {
-            const cloudData = await res.json();
-            const localData = readJsonFile(item.path, []);
-            if (!Array.isArray(localData) || cloudData.length >= localData.length) {
-              fs.writeFileSync(item.path, JSON.stringify(cloudData, null, 2), 'utf8');
-              console.log(`[Cloudinary Database] Restored ${item.name} from Cloudinary (${cloudData.length} records)`);
-              if (item.name === 'listings.json') {
-                fs.writeFileSync(listingsBackupFilePath, JSON.stringify(cloudData, null, 2), 'utf8');
-              }
-            }
-          }
-        }
-      } catch (err) {
-        // If file doesn't exist in cloud, upload current local file
-        if (fs.existsSync(item.path)) {
-          syncDatabaseToCloudinary(item.path);
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('[Database Init] Error syncing database on startup:', err.message);
-  }
-};
-
-// Scan Cloudinary for uploaded videos and images and link any unlinked room tours
-const reconcileCloudinaryMedia = async () => {
-  if (!isCloudinaryConfigured) return { success: false, message: 'Cloudinary not configured' };
-  try {
-    console.log('[Cloudinary Reconcile] Scanning Cloudinary assets for unlinked videos & photos...');
-    const [videoRes, imageRes] = await Promise.all([
-      cloudinary.api.resources({ resource_type: 'video', type: 'upload', max_results: 100 }),
-      cloudinary.api.resources({ resource_type: 'image', type: 'upload', max_results: 100 })
-    ]);
-
-    const listings = readJsonFile(listingsFilePath, []);
-    const existingUrls = new Set();
-    listings.forEach(l => {
-      if (l.videoUrl) existingUrls.add(l.videoUrl);
-      if (l.videoTree?.root?.url) existingUrls.add(l.videoTree.root.url);
-      if (l.videoTree?.left?.url) existingUrls.add(l.videoTree.left.url);
-      if (l.videoTree?.right?.url) existingUrls.add(l.videoTree.right.url);
-      if (Array.isArray(l.images)) l.images.forEach(img => existingUrls.add(img));
-    });
-
-    const items = [];
-    (videoRes.resources || []).forEach(v => {
-      if (v.public_id.startsWith('unistay_rooms/')) {
-        items.push({ type: 'video', id: v.public_id, url: v.secure_url, time: new Date(v.created_at).getTime(), iso: v.created_at });
-      }
-    });
-    (imageRes.resources || []).forEach(img => {
-      if (img.public_id.startsWith('unistay_rooms/')) {
-        items.push({ type: 'image', id: img.public_id, url: img.secure_url, time: new Date(img.created_at).getTime(), iso: img.created_at });
-      }
-    });
-
-    items.sort((a, b) => a.time - b.time);
-
-    // Group items uploaded within 2 minutes of each other
-    const clusters = [];
-    let currentCluster = [];
-    for (const item of items) {
-      if (currentCluster.length === 0) {
-        currentCluster.push(item);
-      } else {
-        const prev = currentCluster[currentCluster.length - 1];
-        if (item.time - prev.time < 120000) {
-          currentCluster.push(item);
-        } else {
-          clusters.push(currentCluster);
-          currentCluster = [item];
-        }
-      }
-    }
-    if (currentCluster.length > 0) clusters.push(currentCluster);
-
-    const roomPresets = [
-      { title: "Scholar's Comfort AC Studio", rent: 6500, priceGroup: 'standard', area: 'Sector 4, Student Enclave' },
-      { title: "Sunrise Deluxe Balcony Room", rent: 7500, priceGroup: 'premium', area: 'University North Campus' },
-      { title: "Greenview Budget Single PG", rent: 3800, priceGroup: 'budget', area: 'Near Engineering College' },
-      { title: "Metro Edge Independent Room", rent: 5200, priceGroup: 'standard', area: 'Law Gate Student Hub' },
-      { title: "Royal Oak AC Residency", rent: 8200, priceGroup: 'premium', area: 'Chitkara Campus Road' },
-      { title: "Harmony Student Haven", rent: 4500, priceGroup: 'standard', area: 'Sector 22, Near Market' },
-      { title: "Campus View Studio Room", rent: 5800, priceGroup: 'standard', area: 'Main University Boulevard' },
-      { title: "Urban Living Independent PG", rent: 7200, priceGroup: 'premium', area: 'Sunrise Heights, Gate 1' },
-      { title: "Peaceful Study Pod Room", rent: 3600, priceGroup: 'budget', area: 'Sector 14, Quiet Zone' },
-      { title: "Apex Elite AC Suite", rent: 8500, priceGroup: 'premium', area: 'South Campus Ring Road' }
-    ];
-
-    let recoveredCount = 0;
-    clusters.forEach((cluster, idx) => {
-      const videos = cluster.filter(x => x.type === 'video');
-      const images = cluster.filter(x => x.type === 'image');
-
-      const alreadyLinked = videos.some(v => existingUrls.has(v.url)) || images.some(img => existingUrls.has(img.url));
-      if (alreadyLinked) return;
-
-      const preset = roomPresets[idx % roomPresets.length];
-      const dateStr = cluster[0].iso || new Date().toISOString();
-      const timestamp = cluster[0].time || Date.now();
-
-      videos.sort((a, b) => a.time - b.time);
-      const rootVideo = videos[0] || null;
-      const leftVideo = videos[1] || videos[0] || null;
-      const rightVideo = videos[2] || videos[1] || videos[0] || null;
-
-      const videoTree = {
-        root: { id: 'sleeping_room', title: 'Sleeping Room', role: 'root', url: optimizeVideoUrl(rootVideo?.url || '') },
-        left: { id: 'kitchen', title: 'Kitchen', role: 'left', url: optimizeVideoUrl(leftVideo?.url || '') },
-        right: { id: 'washing_room', title: 'Washing Room', role: 'right', url: optimizeVideoUrl(rightVideo?.url || '') }
-      };
-
-      const coverImages = images.map(img => img.url);
-      if (coverImages.length === 0) {
-        coverImages.push('https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?auto=format&fit=crop&w=800&q=80');
-      }
-
-      const recoveredListing = {
-        id: `house-cloud-${timestamp}-${idx + 1}`,
-        title: `${preset.title} #${idx + 1}`,
-        description: `Verified student room tour with 3-part walkthrough tree (Sleeping room, Kitchen, and Washing room). Quiet study atmosphere, verified amenities, independent access.`,
-        rentAmount: preset.rent,
-        electricityPerUnit: 8.0,
-        priceGroup: preset.priceGroup,
-        status: 'available',
-        landlordAtPG: idx % 3 === 0,
-        landlordName: 'Verified Property Desk',
-        landlordPhone: '+91 9041543868',
-        electricityBackup: true,
-        acRoom: preset.priceGroup === 'premium',
-        waterGeyser: true,
-        latitude: 28.5355 + ((idx % 7) - 3) * 0.006,
-        longitude: 77.2090 + (((idx * 3) % 7) - 3) * 0.006,
-        address: `${preset.area}, Near Student University Campus`,
-        videoUrl: videoTree.root.url,
-        videoTree: videoTree,
-        images: coverImages,
-        customCategories: [
-          preset.priceGroup === 'premium' ? 'AC Room' : 'Budget Friendly',
-          'Single Room',
-          'Attached Washroom',
-          'Verified Tour'
-        ],
-        agentId: 'user-admin-1',
-        agentName: 'UniStay Housing Desk',
-        agentPhone: '9041543868',
-        createdAt: dateStr
-      };
-
-      listings.unshift(recoveredListing);
-      recoveredCount++;
-    });
-
-    if (recoveredCount > 0) {
-      writeJsonFile(listingsFilePath, listings);
-      console.log(`[Cloudinary Reconcile] Successfully recovered and linked ${recoveredCount} room tours into database!`);
-    }
-
-    return {
-      success: true,
-      recoveredCount,
-      totalListings: listings.length,
-      message: `Database synchronized with Cloudinary. ${recoveredCount} previously uploaded room tours reconnected.`
-    };
-  } catch (err) {
-    console.error('[Cloudinary Reconcile] Error:', err);
-    return { success: false, message: err.message };
-  }
-};
-
-// Helper: normalize phone string
-const cleanPhone = (str) => {
-  if (!str) return '';
-  return String(str).replace(/[^\d]/g, '');
-};
-
-const isPhoneMatch = (p1, p2) => {
-  const d1 = cleanPhone(p1);
-  const d2 = cleanPhone(p2);
-  if (!d1 || !d2) return false;
-  if (d1 === d2) return true;
-  // If at least 10 digits, compare the last 10 digits (handles country code prefixes like 91 or +91)
-  if (d1.length >= 10 && d2.length >= 10) {
-    return d1.slice(-10) === d2.slice(-10);
-  }
-  return false;
-};
-
 // ==========================================
-// SESSION & TOKEN REVOCATION SYSTEM
+// SESSION & TOKEN REVOCATION SYSTEM (Neon Postgres)
 // ==========================================
 
-// Session token generation helper
 const generateSessionToken = (userId, version) => {
   const randomPart = Math.random().toString(36).substring(2, 12) + Math.random().toString(36).substring(2, 12);
   return `agt_sess_${userId}_v${version}_${Date.now()}_${randomPart}`;
 };
 
-// Extract token from request headers or query
 const extractToken = (req) => {
   const authHeader = req.headers.authorization || req.headers.Authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
@@ -630,98 +427,97 @@ const extractToken = (req) => {
 };
 
 // Server-side Authorization Middleware:
-// Validates token against database, detects suspension or removal, and enforces immediate revocation
-const requireAuth = (req, res, next) => {
-  const token = extractToken(req);
-  if (!token) {
-    return res.status(401).json({
-      success: false,
-      code: 'UNAUTHORIZED',
-      message: 'Authentication required. Please log in.'
-    });
-  }
+// Validates token against Neon Postgres, detects suspension or removal, and enforces immediate revocation
+const requireAuth = async (req, res, next) => {
+  try {
+    const token = extractToken(req);
+    if (!token) {
+      return res.status(401).json({
+        success: false,
+        code: 'UNAUTHORIZED',
+        message: 'Authentication required. Please log in.'
+      });
+    }
 
-  // Parse token format: agt_sess_<userId>_v<version>_...
-  let tokenUserId = null;
-  const match = token.match(/^agt_sess_(.+?)_v(\d+)_/);
-  if (match) {
-    tokenUserId = match[1];
-  }
+    let tokenUserId = null;
+    let tokenVersion = null;
+    const match = token.match(/^agt_sess_(.+?)_v(\d+)_/);
+    if (match) {
+      tokenUserId = match[1];
+      tokenVersion = Number(match[2]);
+    }
 
-  const users = readJsonFile(usersFilePath);
-  // Find user by current active sessionToken or by token userId
-  let user = users.find(u => u.sessionToken === token);
-  if (!user && tokenUserId) {
-    user = users.find(u => u.id === tokenUserId);
-  }
+    const user = await findUserByTokenOrId(token, tokenUserId);
 
-  // If user does not exist in database (deleted)
-  if (!user) {
-    return res.status(401).json({
-      success: false,
-      code: 'ACCOUNT_REMOVED',
-      message: 'Your agent account has been removed by the Main Admin.'
-    });
-  }
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        code: 'ACCOUNT_REMOVED',
+        message: 'Your agent account has been removed by the Main Admin.'
+      });
+    }
 
-  // Check if agent status is 'removed'
-  if (user.status === 'removed') {
-    return res.status(403).json({
-      success: false,
-      code: 'ACCOUNT_REMOVED',
-      message: 'Your agent account has been removed by the Main Admin.'
-    });
-  }
-
-  // Check if agent is currently suspended
-  if (user.role === 'agent' && user.status === 'suspended') {
-    const now = new Date();
-    const until = user.suspendedUntil ? new Date(user.suspendedUntil) : null;
-    if (until && until > now) {
+    if (user.status === 'removed') {
       return res.status(403).json({
         success: false,
-        code: 'ACCOUNT_SUSPENDED',
-        status: 'suspended',
-        suspendedUntil: user.suspendedUntil,
-        reason: user.suspensionReason || 'Violation of housing guidelines',
-        message: `Your agent account is suspended until ${until.toLocaleString()}. Reason: ${user.suspensionReason || 'Violation of housing guidelines'}. Contact Main Admin (+91 9041543868).`
+        code: 'ACCOUNT_REMOVED',
+        message: 'Your agent account has been removed by the Main Admin.'
       });
-    } else {
-      // Suspension expired: auto-reactivate account
-      user.status = 'active';
-      delete user.suspendedUntil;
-      delete user.suspensionReason;
-      delete user.suspendedAt;
-      writeJsonFile(usersFilePath, users);
     }
-  }
 
-  // Check if session token matches current active session (version revocation check — scoped strictly to THIS user)
-  if (user.sessionToken !== token) {
-    return res.status(401).json({
+    if (user.role === 'agent' && user.status === 'suspended') {
+      const now = new Date();
+      const until = user.suspendedUntil ? new Date(user.suspendedUntil) : null;
+      if (until && until > now) {
+        return res.status(403).json({
+          success: false,
+          code: 'ACCOUNT_SUSPENDED',
+          status: 'suspended',
+          suspendedUntil: user.suspendedUntil,
+          reason: user.suspensionReason || 'Violation of housing guidelines',
+          message: `Your agent account is suspended until ${until.toLocaleString()}. Reason: ${user.suspensionReason || 'Violation of housing guidelines'}. Contact Main Admin (+91 9041543868).`
+        });
+      } else {
+        await reactivateUserSuspension(user.id);
+        user.status = 'active';
+        delete user.suspendedUntil;
+        delete user.suspensionReason;
+        delete user.suspendedAt;
+      }
+    }
+
+    if (user.sessionToken !== token || (tokenVersion !== null && Number(user.sessionVersion ?? 0) !== tokenVersion)) {
+      return res.status(401).json({
+        success: false,
+        code: 'SESSION_REVOKED',
+        message: 'This account was signed in elsewhere or its credentials were updated. Please sign in again.'
+      });
+    }
+
+    if (user.sessionExpiresAt && Date.now() >= Number(user.sessionExpiresAt)) {
+      return res.status(401).json({
+        success: false,
+        code: 'SESSION_EXPIRED',
+        message: 'Your session expired. Sign in again to continue.'
+      });
+    }
+
+    req.user = user;
+    next();
+  } catch (err) {
+    console.error('[Auth] Middleware verification error:', err);
+    res.status(500).json({
       success: false,
-      code: 'SESSION_REVOKED',
-      message: 'This account was signed in elsewhere or its credentials were updated. Please sign in again.'
+      code: 'AUTH_ERROR',
+      message: 'Authentication verification failed.'
     });
   }
-
-  // Check canonical server-side session expiry timestamp
-  if (user.sessionExpiresAt && Date.now() >= Number(user.sessionExpiresAt)) {
-    return res.status(401).json({
-      success: false,
-      code: 'SESSION_EXPIRED',
-      message: 'Your session expired. Sign in again to continue.'
-    });
-  }
-
-  req.user = user;
-  next();
 };
 
 // Admin-only guard middleware
 const requireAdmin = (req, res, next) => {
   requireAuth(req, res, () => {
-    if (req.user.role !== 'admin') {
+    if (!isAdminRole(req.user.role)) {
       return res.status(403).json({
         success: false,
         code: 'ADMIN_ONLY',
@@ -733,12 +529,11 @@ const requireAdmin = (req, res, next) => {
 };
 
 // Optional auth resolver for role-based visibility (returns active admin/agent user or null)
-const resolveOptionalAuthUser = (req) => {
+const resolveOptionalAuthUser = async (req) => {
   const token = extractToken(req);
   if (!token) return null;
 
-  const users = readJsonFile(usersFilePath);
-  const user = users.find(u => u.sessionToken === token);
+  const user = await findUserByToken(token);
   if (!user) return null;
   if (user.status === 'removed') return null;
 
@@ -747,6 +542,10 @@ const resolveOptionalAuthUser = (req) => {
     if (until && until > new Date()) {
       return null;
     }
+  }
+
+  if (user.sessionExpiresAt && Date.now() >= Number(user.sessionExpiresAt)) {
+    return null;
   }
 
   return user;
@@ -794,117 +593,166 @@ const enrichListingUploader = (room, usersList) => {
 };
 
 // ==========================================
-// 1. AUTHENTICATION ENDPOINTS (Phone-First)
+// 0. HEALTH CHECK ENDPOINTS (Read-only, zero mutations)
+// ==========================================
+
+// GET /healthz — Neon Postgres readiness check running SELECT 1 without mutating data
+app.get('/healthz', async (req, res) => {
+  try {
+    await pool.query('SELECT 1 AS ok');
+    res.status(200).json({
+      status: 'ok',
+      ok: true,
+      database: 'neon-postgres',
+      timestamp: new Date().toISOString()
+    });
+  } catch (err) {
+    console.error('[Healthz] Database connectivity check failed:', err.message);
+    res.status(503).json({
+      status: 'error',
+      ok: false,
+      database: 'disconnected',
+      timestamp: new Date().toISOString()
+    });
+  }
+});
+
+// GET /api/health
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1 AS ok');
+    res.json({ status: 'ok', database: 'neon-postgres', timestamp: new Date().toISOString() });
+  } catch (err) {
+    res.status(503).json({ status: 'error', database: 'disconnected', timestamp: new Date().toISOString() });
+  }
+});
+
+// ==========================================
+// 1. AUTHENTICATION ENDPOINTS (Phone-First, Neon Postgres)
 // ==========================================
 
 // POST /api/auth/login
-app.post('/api/auth/login', (req, res) => {
-  const { phone, password } = req.body;
-  if (!phone || !password) {
-    return res.status(400).json({ success: false, message: 'Phone number and password are required' });
-  }
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { phone, password } = req.body || {};
+    if (!phone || !password) {
+      return res.status(400).json({ success: false, message: 'Phone number and password are required' });
+    }
 
-  const users = readJsonFile(usersFilePath);
-  const userIndex = users.findIndex(u => isPhoneMatch(u.phone, phone));
+    const user = await findUserByPhone(phone);
 
-  if (userIndex === -1) {
-    // Check if user is a pending or rejected agent applicant
-    const applications = readJsonFile(applicationsFilePath);
-    const applicant = applications.find(a => isPhoneMatch(a.phone, phone));
+    if (!user) {
+      // Check if user is a pending or rejected agent applicant
+      const appsRes = await pool.query(
+        `SELECT id, full_name, phone, area, experience, password, status, reviewed_at, created_at
+         FROM agent_applications
+         ORDER BY created_at DESC`
+      );
+      const applicant = appsRes.rows.map(mapApplicationRow).find(a => isPhoneMatch(a.phone, phone));
 
-    if (applicant) {
-      if (applicant.status === 'pending') {
+      if (applicant) {
+        if (applicant.status === 'pending') {
+          return res.status(403).json({
+            success: false,
+            status: 'pending_approval',
+            code: 'PENDING_APPROVAL',
+            message: 'Waiting for Admin approval maximum time 2hrs. Your credentials are under review.'
+          });
+        } else if (applicant.status === 'rejected') {
+          return res.status(403).json({
+            success: false,
+            status: 'rejected',
+            code: 'APPLICATION_REJECTED',
+            message: 'Your agent application was reviewed and not approved by Main Admin.'
+          });
+        }
+      }
+
+      return res.status(401).json({ success: false, message: 'Invalid phone number or password' });
+    }
+
+    if (user.status === 'removed') {
+      return res.status(403).json({
+        success: false,
+        status: 'removed',
+        code: 'ACCOUNT_REMOVED',
+        message: 'This agent account has been removed by the Main Admin.'
+      });
+    }
+
+    if (user.password !== password) {
+      return res.status(401).json({ success: false, message: 'Invalid phone number or password' });
+    }
+
+    let effectiveStatus = user.status || 'active';
+    let clearSuspension = false;
+
+    if (user.role === 'agent' && user.status === 'suspended') {
+      const now = new Date();
+      const until = user.suspendedUntil ? new Date(user.suspendedUntil) : null;
+
+      if (until && until > now) {
         return res.status(403).json({
           success: false,
-          status: 'pending_approval',
-          code: 'PENDING_APPROVAL',
-          message: 'Waiting for Admin approval maximum time 2hrs. Your credentials are under review.'
+          status: 'suspended',
+          code: 'ACCOUNT_SUSPENDED',
+          suspendedUntil: user.suspendedUntil,
+          reason: user.suspensionReason || 'Violation of portal guidelines',
+          message: `Your agent account is suspended until ${until.toLocaleString()}. Reason: ${user.suspensionReason || 'Violation of portal guidelines'}. Contact Main Admin (+91 9041543868).`
         });
-      } else if (applicant.status === 'rejected') {
-        return res.status(403).json({
-          success: false,
-          status: 'rejected',
-          code: 'APPLICATION_REJECTED',
-          message: 'Your agent application was reviewed and not approved by Main Admin.'
-        });
+      } else {
+        effectiveStatus = 'active';
+        clearSuspension = true;
       }
     }
 
-    return res.status(401).json({ success: false, message: 'Invalid phone number or password' });
-  }
+    const newVersion = (Number(user.sessionVersion ?? user.tokenVersion ?? 0) || 0) + 1;
+    const sessionToken = generateSessionToken(user.id, newVersion);
+    const adminTtlMs = Number(process.env.ADMIN_SESSION_TTL_MS) || 30 * 60 * 1000;
+    const agentTtlMs = Number(process.env.AGENT_SESSION_TTL_MS) || 24 * 60 * 60 * 1000;
+    const sessionExpiresAt = Date.now() + (user.role === 'admin' ? adminTtlMs : agentTtlMs);
 
-  const user = users[userIndex];
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET status = $2,
+           suspended_until = CASE WHEN $3 THEN NULL ELSE suspended_until END,
+           suspension_reason = CASE WHEN $3 THEN NULL ELSE suspension_reason END,
+           suspended_at = CASE WHEN $3 THEN NULL ELSE suspended_at END,
+           session_version = $4,
+           session_token = $5,
+           session_expires_at = $6,
+           last_login_at = NOW()
+       WHERE id = $1
+       RETURNING id, name, phone, password, role, area, status,
+                 suspended_until, suspension_reason, suspended_at, removed_at,
+                 session_version, session_token, session_expires_at,
+                 last_login_at, credentials_updated_at, previous_phones, created_at`,
+      [user.id, effectiveStatus, clearSuspension, newVersion, sessionToken, sessionExpiresAt]
+    );
 
-  // Check if agent was removed
-  if (user.status === 'removed') {
-    return res.status(403).json({
-      success: false,
-      status: 'removed',
-      code: 'ACCOUNT_REMOVED',
-      message: 'This agent account has been removed by the Main Admin.'
+    const updatedUser = mapUserRow(rows[0]);
+    const safeUser = sanitizeUser(updatedUser);
+
+    res.json({
+      success: true,
+      message: `Logged in as ${updatedUser.role === 'admin' ? 'Main Admin' : 'House Agent'}`,
+      token: sessionToken,
+      expiresAt: sessionExpiresAt,
+      user: {
+        ...safeUser,
+        sessionVersion: newVersion,
+        tokenVersion: newVersion
+      }
     });
+  } catch (err) {
+    console.error('Error during login:', err);
+    res.status(500).json({ success: false, message: 'Server error during login' });
   }
-
-  if (user.password !== password) {
-    return res.status(401).json({ success: false, message: 'Invalid phone number or password' });
-  }
-
-  // Check if agent is currently suspended
-  if (user.role === 'agent' && user.status === 'suspended') {
-    const now = new Date();
-    const until = user.suspendedUntil ? new Date(user.suspendedUntil) : null;
-    
-    // If suspension is still active
-    if (until && until > now) {
-      return res.status(403).json({
-        success: false,
-        status: 'suspended',
-        code: 'ACCOUNT_SUSPENDED',
-        suspendedUntil: user.suspendedUntil,
-        reason: user.suspensionReason || 'Violation of portal guidelines',
-        message: `Your agent account is suspended until ${until.toLocaleString()}. Reason: ${user.suspensionReason || 'Violation of portal guidelines'}. Contact Main Admin (+91 9041543868).`
-      });
-    } else {
-      // Suspension expired: auto-reactivate account
-      user.status = 'active';
-      delete user.suspendedUntil;
-      delete user.suspensionReason;
-      delete user.suspendedAt;
-    }
-  }
-
-  // Generate new session token, version, and canonical expiry timestamp
-  const newVersion = (user.tokenVersion || 0) + 1;
-  const sessionToken = generateSessionToken(user.id, newVersion);
-  const adminTtlMs = Number(process.env.ADMIN_SESSION_TTL_MS) || 30 * 60 * 1000; // 30 mins default for Main Admin
-  const agentTtlMs = Number(process.env.AGENT_SESSION_TTL_MS) || 24 * 60 * 60 * 1000; // 24 hrs default for House Agent
-  const sessionExpiresAt = Date.now() + (user.role === 'admin' ? adminTtlMs : agentTtlMs);
-
-  user.tokenVersion = newVersion;
-  user.sessionToken = sessionToken;
-  user.sessionExpiresAt = sessionExpiresAt;
-  user.lastLoginAt = new Date().toISOString();
-
-  users[userIndex] = user;
-  writeJsonFile(usersFilePath, users);
-
-  // Return user info, session token, and canonical expiresAt (without password)
-  const { password: _pw, sessionToken: _tok, ...userInfo } = user;
-  res.json({
-    success: true,
-    message: `Logged in as ${user.role === 'admin' ? 'Main Admin' : 'House Agent'}`,
-    token: sessionToken,
-    expiresAt: sessionExpiresAt,
-    user: {
-      ...userInfo,
-      tokenVersion: newVersion
-    }
-  });
 });
 
-// GET /api/auth/verify-session (Live status and session version check for active browser)
+// GET /api/auth/verify-session
 app.get('/api/auth/verify-session', requireAuth, (req, res) => {
-  const { password: _pw, sessionToken: _tok, ...safeUser } = req.user;
+  const safeUser = sanitizeUser(req.user);
   res.json({
     success: true,
     status: safeUser.status || 'active',
@@ -914,7 +762,7 @@ app.get('/api/auth/verify-session', requireAuth, (req, res) => {
 });
 
 // PATCH /api/admin/credentials (Main Admin self-service phone number & password update)
-app.patch('/api/admin/credentials', requireAuth, (req, res) => {
+app.patch('/api/admin/credentials', requireAuth, async (req, res) => {
   try {
     if (!req.user || req.user.role !== 'admin') {
       return res.status(403).json({
@@ -931,13 +779,12 @@ app.patch('/api/admin/credentials', requireAuth, (req, res) => {
       });
     }
 
-    const users = readJsonFile(usersFilePath);
-    const adminIndex = users.findIndex((u) => u.id === req.user.id && u.role === 'admin');
-    if (adminIndex === -1) {
+    const users = await getAllUsers();
+    const adminUser = users.find((u) => u.id === req.user.id && u.role === 'admin');
+    if (!adminUser) {
       return res.status(404).json({ success: false, message: 'Admin account not found.' });
     }
 
-    const adminUser = users[adminIndex];
     if (adminUser.password !== currentPassword) {
       return res.status(400).json({
         success: false,
@@ -958,6 +805,9 @@ app.patch('/api/admin/credentials', requireAuth, (req, res) => {
       });
     }
 
+    let nextPhone = adminUser.phone;
+    let nextPassword = adminUser.password;
+
     if (isChangingPhone) {
       const digitsOnly = trimmedPhone.replace(/[^\d]/g, '');
       if (digitsOnly.length < 8) {
@@ -975,7 +825,7 @@ app.patch('/api/admin/credentials', requireAuth, (req, res) => {
           message: 'That phone number is already used by another account.'
         });
       }
-      adminUser.phone = trimmedPhone;
+      nextPhone = trimmedPhone;
     }
 
     if (isChangingPassword) {
@@ -985,24 +835,31 @@ app.patch('/api/admin/credentials', requireAuth, (req, res) => {
           message: 'New password must be at least 6 characters long.'
         });
       }
-      adminUser.password = trimmedPassword;
+      nextPassword = trimmedPassword;
     }
 
-    // Rotate session token & version so stale sessions on other devices are invalidated
-    const newVersion = (adminUser.tokenVersion || 0) + 1;
+    const newVersion = (Number(adminUser.sessionVersion ?? 0) || 0) + 1;
     const sessionToken = generateSessionToken(adminUser.id, newVersion);
     const adminTtlMs = Number(process.env.ADMIN_SESSION_TTL_MS) || 30 * 60 * 1000;
     const sessionExpiresAt = Date.now() + adminTtlMs;
 
-    adminUser.tokenVersion = newVersion;
-    adminUser.sessionToken = sessionToken;
-    adminUser.sessionExpiresAt = sessionExpiresAt;
-    adminUser.credentialsUpdatedAt = new Date().toISOString();
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET phone = $2,
+           password = $3,
+           session_version = $4,
+           session_token = $5,
+           session_expires_at = $6,
+           credentials_updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, name, phone, password, role, area, status,
+                 suspended_until, suspension_reason, suspended_at, removed_at,
+                 session_version, session_token, session_expires_at,
+                 last_login_at, credentials_updated_at, previous_phones, created_at`,
+      [adminUser.id, nextPhone, nextPassword, newVersion, sessionToken, sessionExpiresAt]
+    );
 
-    users[adminIndex] = adminUser;
-    writeJsonFile(usersFilePath, users);
-
-    const { password: _pw, sessionToken: _tok, ...safeUser } = adminUser;
+    const safeUser = sanitizeUser(mapUserRow(rows[0]));
     const changedLabel =
       isChangingPhone && isChangingPassword
         ? 'Phone number and password'
@@ -1012,11 +869,12 @@ app.patch('/api/admin/credentials', requireAuth, (req, res) => {
 
     res.json({
       success: true,
-      message: `${changedLabel} updated successfully and synced to cloud storage.`,
+      message: `${changedLabel} updated successfully.`,
       token: sessionToken,
       expiresAt: sessionExpiresAt,
       user: {
         ...safeUser,
+        sessionVersion: newVersion,
         tokenVersion: newVersion
       }
     });
@@ -1027,7 +885,7 @@ app.patch('/api/admin/credentials', requireAuth, (req, res) => {
 });
 
 // PATCH /api/agent/credentials (House Agent self-service phone number & password update + Main Admin flag)
-app.patch('/api/agent/credentials', requireAuth, (req, res) => {
+app.patch('/api/agent/credentials', requireAuth, async (req, res) => {
   try {
     if (!req.user || req.user.role !== 'agent') {
       return res.status(403).json({
@@ -1044,13 +902,12 @@ app.patch('/api/agent/credentials', requireAuth, (req, res) => {
       });
     }
 
-    const users = readJsonFile(usersFilePath);
-    const agentIndex = users.findIndex((u) => u.id === req.user.id && u.role === 'agent');
-    if (agentIndex === -1) {
+    const users = await getAllUsers();
+    const agentUser = users.find((u) => u.id === req.user.id && u.role === 'agent');
+    if (!agentUser) {
       return res.status(404).json({ success: false, message: 'Agent account not found.' });
     }
 
-    const agentUser = users[agentIndex];
     if (agentUser.password !== currentPassword) {
       return res.status(400).json({
         success: false,
@@ -1072,6 +929,10 @@ app.patch('/api/agent/credentials', requireAuth, (req, res) => {
       });
     }
 
+    let nextPhone = agentUser.phone;
+    let nextPassword = agentUser.password;
+    let nextPreviousPhones = Array.isArray(agentUser.previousPhones) ? [...agentUser.previousPhones] : [];
+
     if (isChangingPhone) {
       const digitsOnly = trimmedPhone.replace(/[^\d]/g, '');
       if (digitsOnly.length < 8) {
@@ -1089,8 +950,8 @@ app.patch('/api/agent/credentials', requireAuth, (req, res) => {
           message: 'That phone number is already registered to another account.'
         });
       }
-      agentUser.previousPhones = Array.from(new Set([...(agentUser.previousPhones || []), previousPhone]));
-      agentUser.phone = trimmedPhone;
+      nextPreviousPhones = Array.from(new Set([...nextPreviousPhones, previousPhone]));
+      nextPhone = trimmedPhone;
     }
 
     if (isChangingPassword) {
@@ -1100,57 +961,65 @@ app.patch('/api/agent/credentials', requireAuth, (req, res) => {
           message: 'New password must be at least 6 characters long.'
         });
       }
-      agentUser.password = trimmedPassword;
+      nextPassword = trimmedPassword;
     }
 
-    // Rotate ONLY this agent's tokenVersion & sessionToken (revokes duplicate connections on THIS same agent account only)
-    const newVersion = (agentUser.tokenVersion || 0) + 1;
+    const newVersion = (Number(agentUser.sessionVersion ?? 0) || 0) + 1;
     const sessionToken = generateSessionToken(agentUser.id, newVersion);
     const agentTtlMs = Number(process.env.AGENT_SESSION_TTL_MS) || 24 * 60 * 60 * 1000;
     const sessionExpiresAt = Date.now() + agentTtlMs;
 
-    agentUser.tokenVersion = newVersion;
-    agentUser.sessionToken = sessionToken;
-    agentUser.sessionExpiresAt = sessionExpiresAt;
-    agentUser.credentialsUpdatedAt = new Date().toISOString();
+    const alertId = `cred-alert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-    users[agentIndex] = agentUser;
-    writeJsonFile(usersFilePath, users);
+    const { updatedUserRow, createdAlertRow } = await withTransaction(async (client) => {
+      const userUpdateRes = await client.query(
+        `UPDATE users
+         SET phone = $2,
+             password = $3,
+             previous_phones = $4::jsonb,
+             session_version = $5,
+             session_token = $6,
+             session_expires_at = $7,
+             credentials_updated_at = NOW()
+         WHERE id = $1
+         RETURNING id, name, phone, password, role, area, status,
+                   suspended_until, suspension_reason, suspended_at, removed_at,
+                   session_version, session_token, session_expires_at,
+                   last_login_at, credentials_updated_at, previous_phones, created_at`,
+        [agentUser.id, nextPhone, nextPassword, JSON.stringify(nextPreviousPhones), newVersion, sessionToken, sessionExpiresAt]
+      );
 
-    // Sync updated phone onto listings owned by this agent
-    if (isChangingPhone) {
-      const listings = readJsonFile(listingsFilePath);
-      let listingsUpdated = false;
-      const syncedListings = listings.map((room) => {
-        if (room.agentId === agentUser.id) {
-          listingsUpdated = true;
-          return { ...room, agentPhone: agentUser.phone };
-        }
-        return room;
-      });
-      if (listingsUpdated) {
-        writeJsonFile(listingsFilePath, syncedListings);
+      if (isChangingPhone) {
+        await client.query(
+          `UPDATE listings SET agent_phone = $1 WHERE agent_id = $2`,
+          [nextPhone, agentUser.id]
+        );
       }
-    }
 
-    // Notify Main Admin & flag previous account credentials for review / cleanup
-    const alerts = readJsonFile(credentialAlertsFilePath);
-    const newAlert = {
-      id: `cred-alert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      agentId: agentUser.id,
-      agentName: agentUser.name || 'House Agent',
-      previousPhone,
-      newPhone: agentUser.phone,
-      changedPhone: isChangingPhone,
-      changedPassword: isChangingPassword,
-      flaggedForOldAccountDeletion: true,
-      status: 'pending',
-      createdAt: new Date().toISOString()
-    };
-    alerts.unshift(newAlert);
-    writeJsonFile(credentialAlertsFilePath, alerts);
+      const alertRes = await client.query(
+        `INSERT INTO credential_alerts (
+           id, agent_id, agent_name, previous_phone, new_phone,
+           changed_phone, changed_password, flagged_for_old_account_deletion, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, 'pending')
+         RETURNING id, agent_id, agent_name, previous_phone, new_phone,
+                   changed_phone, changed_password, flagged_for_old_account_deletion,
+                   status, removed_records_count, resolved_at, created_at`,
+        [
+          alertId,
+          agentUser.id,
+          agentUser.name || 'House Agent',
+          previousPhone,
+          nextPhone,
+          isChangingPhone,
+          isChangingPassword
+        ]
+      );
 
-    const { password: _pw, sessionToken: _tok, ...safeUser } = agentUser;
+      return { updatedUserRow: userUpdateRes.rows[0], createdAlertRow: alertRes.rows[0] };
+    });
+
+    const safeUser = sanitizeUser(mapUserRow(updatedUserRow));
+    const newAlert = mapCredentialAlertRow(createdAlertRow);
     const changedLabel =
       isChangingPhone && isChangingPassword
         ? 'Phone number and password'
@@ -1165,6 +1034,7 @@ app.patch('/api/agent/credentials', requireAuth, (req, res) => {
       expiresAt: sessionExpiresAt,
       user: {
         ...safeUser,
+        sessionVersion: newVersion,
         tokenVersion: newVersion
       },
       alert: newAlert
@@ -1175,19 +1045,25 @@ app.patch('/api/agent/credentials', requireAuth, (req, res) => {
   }
 });
 
-// GET /api/admin/credential-alerts (Main Admin list of agent phone/password change flags)
-app.get('/api/admin/credential-alerts', requireAdmin, (req, res) => {
+// GET /api/admin/credential-alerts
+app.get('/api/admin/credential-alerts', requireAdmin, async (req, res) => {
   try {
-    const alerts = readJsonFile(credentialAlertsFilePath);
-    res.json({ success: true, data: alerts });
+    const { rows } = await pool.query(
+      `SELECT id, agent_id, agent_name, previous_phone, new_phone,
+              changed_phone, changed_password, flagged_for_old_account_deletion,
+              status, removed_records_count, resolved_at, created_at
+       FROM credential_alerts
+       ORDER BY created_at DESC`
+    );
+    res.json({ success: true, data: rows.map(mapCredentialAlertRow) });
   } catch (err) {
     console.error('Error fetching credential alerts:', err);
     res.status(500).json({ success: false, message: 'Failed to fetch credential alerts.' });
   }
 });
 
-// PATCH /api/admin/credential-alerts/:id (Admin cleans up previous account record or dismisses flag)
-app.patch('/api/admin/credential-alerts/:id', requireAdmin, (req, res) => {
+// PATCH /api/admin/credential-alerts/:id
+app.patch('/api/admin/credential-alerts/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const { action } = req.body || {}; // 'delete_previous' | 'dismiss'
@@ -1195,64 +1071,84 @@ app.patch('/api/admin/credential-alerts/:id', requireAdmin, (req, res) => {
       return res.status(400).json({ success: false, message: 'Invalid action. Use delete_previous or dismiss.' });
     }
 
-    const alerts = readJsonFile(credentialAlertsFilePath);
-    const alertIndex = alerts.findIndex((a) => a.id === id);
-    if (alertIndex === -1) {
+    const alertLookup = await pool.query(
+      `SELECT id, agent_id, agent_name, previous_phone, new_phone,
+              changed_phone, changed_password, flagged_for_old_account_deletion,
+              status, removed_records_count, resolved_at, created_at
+       FROM credential_alerts
+       WHERE id = $1
+       LIMIT 1`,
+      [id]
+    );
+
+    if (!alertLookup.rows[0]) {
       return res.status(404).json({ success: false, message: 'Credential alert not found.' });
     }
 
-    const alert = alerts[alertIndex];
+    const alert = mapCredentialAlertRow(alertLookup.rows[0]);
     let removedRecordsCount = 0;
 
-    if (action === 'delete_previous') {
-      // 1. Remove any stale/duplicate user records tied to the previous phone (never removing admin or the active updated agent account)
-      const users = readJsonFile(usersFilePath);
-      let usersChanged = false;
-      const updatedUsers = users.filter((u) => {
-        if (u.id === alert.agentId || u.role === 'admin') return true;
-        if (alert.previousPhone && isPhoneMatch(u.phone, alert.previousPhone)) {
-          usersChanged = true;
-          removedRecordsCount++;
-          return false;
+    const updatedAlertRow = await withTransaction(async (client) => {
+      if (action === 'delete_previous') {
+        const usersRes = await client.query(
+          `SELECT id, phone, role, previous_phones FROM users`
+        );
+
+        for (const u of usersRes.rows) {
+          if (u.id === alert.agentId) {
+            if (Array.isArray(u.previous_phones) && alert.previousPhone) {
+              const filteredPrev = u.previous_phones.filter((p) => !isPhoneMatch(p, alert.previousPhone));
+              if (filteredPrev.length !== u.previous_phones.length) {
+                await client.query(
+                  `UPDATE users SET previous_phones = $2::jsonb WHERE id = $1`,
+                  [u.id, JSON.stringify(filteredPrev)]
+                );
+              }
+            }
+          } else if (u.role !== 'admin' && alert.previousPhone && isPhoneMatch(u.phone, alert.previousPhone)) {
+            await client.query(`DELETE FROM users WHERE id = $1`, [u.id]);
+            removedRecordsCount++;
+          }
         }
-        return true;
-      }).map((u) => {
-        if (u.id === alert.agentId && Array.isArray(u.previousPhones)) {
-          usersChanged = true;
-          return {
-            ...u,
-            previousPhones: u.previousPhones.filter((p) => !isPhoneMatch(p, alert.previousPhone))
-          };
+
+        if (alert.previousPhone && !isPhoneMatch(alert.previousPhone, alert.newPhone)) {
+          const appsRes = await client.query(`SELECT id, phone FROM agent_applications`);
+          for (const a of appsRes.rows) {
+            if (isPhoneMatch(a.phone, alert.previousPhone)) {
+              await client.query(`DELETE FROM agent_applications WHERE id = $1`, [a.id]);
+              removedRecordsCount++;
+            }
+          }
         }
-        return u;
-      });
-      if (usersChanged) {
-        writeJsonFile(usersFilePath, updatedUsers);
+
+        const updateRes = await client.query(
+          `UPDATE credential_alerts
+           SET status = 'cleaned',
+               resolved_at = NOW(),
+               removed_records_count = $2
+           WHERE id = $1
+           RETURNING id, agent_id, agent_name, previous_phone, new_phone,
+                     changed_phone, changed_password, flagged_for_old_account_deletion,
+                     status, removed_records_count, resolved_at, created_at`,
+          [id, removedRecordsCount]
+        );
+        return updateRes.rows[0];
       }
 
-      // 2. Remove stale application records matching the previous phone number
-      const apps = readJsonFile(applicationsFilePath);
-      const filteredApps = apps.filter((app) => {
-        if (alert.previousPhone && isPhoneMatch(app.phone, alert.previousPhone) && !isPhoneMatch(alert.previousPhone, alert.newPhone)) {
-          removedRecordsCount++;
-          return false;
-        }
-        return true;
-      });
-      if (filteredApps.length !== apps.length) {
-        writeJsonFile(applicationsFilePath, filteredApps);
-      }
+      const updateRes = await client.query(
+        `UPDATE credential_alerts
+         SET status = 'dismissed',
+             resolved_at = NOW()
+         WHERE id = $1
+         RETURNING id, agent_id, agent_name, previous_phone, new_phone,
+                   changed_phone, changed_password, flagged_for_old_account_deletion,
+                   status, removed_records_count, resolved_at, created_at`,
+        [id]
+      );
+      return updateRes.rows[0];
+    });
 
-      alert.status = 'cleaned';
-      alert.resolvedAt = new Date().toISOString();
-      alert.removedRecordsCount = removedRecordsCount;
-    } else {
-      alert.status = 'dismissed';
-      alert.resolvedAt = new Date().toISOString();
-    }
-
-    alerts[alertIndex] = alert;
-    writeJsonFile(credentialAlertsFilePath, alerts);
+    const updatedAlert = mapCredentialAlertRow(updatedAlertRow);
 
     res.json({
       success: true,
@@ -1260,7 +1156,7 @@ app.patch('/api/admin/credential-alerts/:id', requireAdmin, (req, res) => {
         action === 'delete_previous'
           ? `Previous account records for ${alert.previousPhone} cleaned up and alert resolved.`
           : 'Credential change alert dismissed.',
-      data: alert
+      data: updatedAlert
     });
   } catch (err) {
     console.error('Error resolving credential alert:', err);
@@ -1269,12 +1165,17 @@ app.patch('/api/admin/credential-alerts/:id', requireAdmin, (req, res) => {
 });
 
 // GET /api/auth/users
-app.get('/api/auth/users', (req, res) => {
-  const users = readJsonFile(usersFilePath);
-  const safeUsers = users
-    .filter(u => u.status !== 'removed')
-    .map(({ password, sessionToken, ...rest }) => rest);
-  res.json({ success: true, count: safeUsers.length, data: safeUsers });
+app.get('/api/auth/users', async (req, res) => {
+  try {
+    const users = await getAllUsers();
+    const safeUsers = users
+      .filter(u => u.status !== 'removed')
+      .map(sanitizeUser);
+    res.json({ success: true, count: safeUsers.length, data: safeUsers });
+  } catch (err) {
+    console.error('Error fetching users:', err);
+    res.status(500).json({ success: false, message: 'Failed to fetch users' });
+  }
 });
 
 // ==========================================
@@ -1282,9 +1183,9 @@ app.get('/api/auth/users', (req, res) => {
 // ==========================================
 
 // POST /api/agent-applications
-app.post('/api/agent-applications', (req, res) => {
+app.post('/api/agent-applications', async (req, res) => {
   try {
-    const { fullName, phone, area, experience, password } = req.body;
+    const { fullName, phone, area, experience, password } = req.body || {};
 
     if (!fullName || !phone) {
       return res.status(400).json({
@@ -1301,10 +1202,8 @@ app.post('/api/agent-applications', (req, res) => {
       });
     }
 
-    // Check if user is already an active user
-    const users = readJsonFile(usersFilePath);
-    const existingUser = users.find(u => isPhoneMatch(u.phone, phone));
-    if (existingUser) {
+    const existingUser = await findUserByPhone(phone);
+    if (existingUser && existingUser.status !== 'removed') {
       return res.status(400).json({
         success: false,
         message: existingUser.role === 'admin'
@@ -1313,127 +1212,169 @@ app.post('/api/agent-applications', (req, res) => {
       });
     }
 
-    const applications = readJsonFile(applicationsFilePath);
-    const existingAppIndex = applications.findIndex(a => isPhoneMatch(a.phone, phone));
+    const appsRes = await pool.query(
+      `SELECT id, full_name, phone, area, experience, password, status, reviewed_at, created_at
+       FROM agent_applications
+       ORDER BY created_at DESC`
+    );
+    const existingApp = appsRes.rows.map(mapApplicationRow).find(a => isPhoneMatch(a.phone, phone));
 
-    if (existingAppIndex >= 0) {
-      const existingApp = applications[existingAppIndex];
+    if (existingApp) {
       if (existingApp.status === 'pending') {
         return res.status(400).json({
           success: false,
           message: 'An application with this phone number is already pending Main Admin review. Maximum review time: 2 hours.'
         });
-      } else {
-        // Re-apply if previously rejected
-        existingApp.fullName = fullName.trim();
-        existingApp.phone = phone.trim();
-        existingApp.area = (area || 'City Student Hub').trim();
-        existingApp.experience = (experience || 'Student PG Agent candidate').trim();
-        existingApp.password = password || existingApp.password || 'agent123';
-        existingApp.status = 'pending';
-        existingApp.createdAt = new Date().toISOString();
-        delete existingApp.reviewedAt;
-
-        applications[existingAppIndex] = existingApp;
-        writeJsonFile(applicationsFilePath, applications);
-
-        return res.status(200).json({
-          success: true,
-          message: 'Your application has been submitted for Main Admin approval. Waiting for Admin approval maximum time 2hrs.',
-          data: existingApp
-        });
       }
+
+      const { rows } = await pool.query(
+        `UPDATE agent_applications
+         SET full_name = $2,
+             phone = $3,
+             area = $4,
+             experience = $5,
+             password = $6,
+             status = 'pending',
+             reviewed_at = NULL,
+             created_at = NOW()
+         WHERE id = $1
+         RETURNING id, full_name, phone, area, experience, password, status, reviewed_at, created_at`,
+        [
+          existingApp.id,
+          fullName.trim(),
+          phone.trim(),
+          (area || 'City Student Hub').trim(),
+          (experience || 'Student PG Agent candidate').trim(),
+          password || existingApp.password || 'agent123'
+        ]
+      );
+
+      return res.status(200).json({
+        success: true,
+        message: 'Your application has been submitted for Main Admin approval. Waiting for Admin approval maximum time 2hrs.',
+        data: mapApplicationRow(rows[0])
+      });
     }
 
-    const newApplication = {
-      id: `app-${Date.now()}`,
-      fullName: fullName.trim(),
-      phone: phone.trim(),
-      area: (area || 'City Student Hub').trim(),
-      experience: (experience || 'Student PG Agent candidate').trim(),
-      password: password || 'agent123',
-      status: 'pending', // 'pending' | 'approved' | 'rejected'
-      createdAt: new Date().toISOString()
-    };
-
-    applications.unshift(newApplication);
-    writeJsonFile(applicationsFilePath, applications);
+    const appId = `app-${Date.now()}`;
+    const { rows } = await pool.query(
+      `INSERT INTO agent_applications (id, full_name, phone, area, experience, password, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+       RETURNING id, full_name, phone, area, experience, password, status, reviewed_at, created_at`,
+      [
+        appId,
+        fullName.trim(),
+        phone.trim(),
+        (area || 'City Student Hub').trim(),
+        (experience || 'Student PG Agent candidate').trim(),
+        password || 'agent123'
+      ]
+    );
 
     res.status(201).json({
       success: true,
       message: 'Your application has been submitted successfully! Waiting for Admin approval maximum time 2hrs.',
-      data: newApplication
+      data: mapApplicationRow(rows[0])
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Server error submitting application', error: err.message });
   }
 });
 
-// GET /api/agent-applications (Main Admin reviews all applications)
-app.get('/api/agent-applications', (req, res) => {
-  const applications = readJsonFile(applicationsFilePath);
-  res.json({ success: true, count: applications.length, data: applications });
+// GET /api/agent-applications
+app.get('/api/agent-applications', async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, full_name, phone, area, experience, password, status, reviewed_at, created_at
+       FROM agent_applications
+       ORDER BY created_at DESC`
+    );
+    const applications = rows.map(mapApplicationRow);
+    res.json({ success: true, count: applications.length, data: applications });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Error fetching applications', error: err.message });
+  }
 });
 
 // PATCH /api/agent-applications/:id (Main Admin accepts or rejects)
-app.patch('/api/agent-applications/:id', (req, res) => {
+app.patch('/api/agent-applications/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const { action } = req.body; // 'approve' | 'reject'
+    const { action } = req.body || {}; // 'approve' | 'reject'
 
     if (!['approve', 'reject'].includes(action)) {
       return res.status(400).json({ success: false, message: 'Action must be "approve" or "reject"' });
     }
 
-    const applications = readJsonFile(applicationsFilePath);
-    const appIndex = applications.findIndex(a => a.id === id);
+    const existingRes = await pool.query(
+      `SELECT id, full_name, phone, area, experience, password, status, reviewed_at, created_at
+       FROM agent_applications
+       WHERE id = $1
+       LIMIT 1`,
+      [id]
+    );
 
-    if (appIndex === -1) {
+    if (!existingRes.rows[0]) {
       return res.status(404).json({ success: false, message: 'Application not found' });
     }
 
-    const application = applications[appIndex];
-    application.status = action === 'approve' ? 'approved' : 'rejected';
-    application.reviewedAt = new Date().toISOString();
-    applications[appIndex] = application;
-    writeJsonFile(applicationsFilePath, applications);
+    const nextStatus = action === 'approve' ? 'approved' : 'rejected';
 
-    // If approved, create or activate their House Agent account in users.json
-    if (action === 'approve') {
-      const users = readJsonFile(usersFilePath);
-      const existingUserIndex = users.findIndex(u => isPhoneMatch(u.phone, application.phone));
+    const updatedAppRow = await withTransaction(async (client) => {
+      const appUpdate = await client.query(
+        `UPDATE agent_applications
+         SET status = $2, reviewed_at = NOW()
+         WHERE id = $1
+         RETURNING id, full_name, phone, area, experience, password, status, reviewed_at, created_at`,
+        [id, nextStatus]
+      );
+      const row = appUpdate.rows[0];
+      const application = mapApplicationRow(row);
 
-      const agentAccount = {
-        id: `user-agent-${Date.now()}`,
-        name: application.fullName,
-        phone: application.phone,
-        password: application.password || 'agent123',
-        role: 'agent',
-        area: application.area,
-        createdAt: new Date().toISOString()
-      };
+      const allUsersRes = await client.query(`SELECT id, phone, role FROM users`);
+      const matchedUser = allUsersRes.rows.find(u => isPhoneMatch(u.phone, application.phone));
 
-      if (existingUserIndex >= 0) {
-        users[existingUserIndex].role = 'agent';
-        users[existingUserIndex].name = application.fullName;
-        if (application.password) users[existingUserIndex].password = application.password;
-        if (application.area) users[existingUserIndex].area = application.area;
-      } else {
-        users.push(agentAccount);
+      if (action === 'approve') {
+        if (matchedUser) {
+          await client.query(
+            `UPDATE users
+             SET role = CASE WHEN role = 'admin' THEN 'admin' ELSE 'agent' END,
+                 name = $2,
+                 password = COALESCE(NULLIF($3, ''), password),
+                 area = COALESCE(NULLIF($4, ''), area),
+                 status = 'active',
+                 removed_at = NULL
+             WHERE id = $1`,
+            [matchedUser.id, application.fullName, application.password || '', application.area || '']
+          );
+        } else {
+          await client.query(
+            `INSERT INTO users (id, name, phone, password, role, area, status, session_version)
+             VALUES ($1, $2, $3, $4, 'agent', $5, 'active', 0)`,
+            [
+              `user-agent-${Date.now()}`,
+              application.fullName,
+              application.phone,
+              application.password || 'agent123',
+              application.area || ''
+            ]
+          );
+        }
+      } else if (action === 'reject') {
+        for (const u of allUsersRes.rows) {
+          if (u.role !== 'admin' && isPhoneMatch(u.phone, application.phone)) {
+            await client.query(`DELETE FROM users WHERE id = $1`, [u.id]);
+          }
+        }
       }
 
-      writeJsonFile(usersFilePath, users);
-    } else if (action === 'reject') {
-      // If rejected, remove any active agent account so they cannot log in
-      const users = readJsonFile(usersFilePath);
-      const updatedUsers = users.filter(u => !(isPhoneMatch(u.phone, application.phone) && u.role !== 'admin'));
-      writeJsonFile(usersFilePath, updatedUsers);
-    }
+      return row;
+    });
 
     res.json({
       success: true,
       message: `Agent application ${action === 'approve' ? 'Approved & Activated' : 'Rejected'} successfully`,
-      data: application
+      data: mapApplicationRow(updatedAppRow)
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Error processing application', error: err.message });
@@ -1444,34 +1385,33 @@ app.patch('/api/agent-applications/:id', (req, res) => {
 // 2B. MANAGE REGISTERED AGENTS (ADMIN ONLY)
 // ==========================================
 
-// GET /api/admin/agents (Get all registered agents with active/suspended status and room count)
-app.get('/api/admin/agents', (req, res) => {
+// GET /api/admin/agents
+app.get('/api/admin/agents', async (req, res) => {
   try {
-    const users = readJsonFile(usersFilePath);
-    const listings = readJsonFile(listingsFilePath);
-    const now = new Date();
+    // Auto-reactivate any expired suspensions in Neon Postgres first
+    await pool.query(
+      `UPDATE users
+       SET status = 'active', suspended_until = NULL, suspension_reason = NULL, suspended_at = NULL
+       WHERE role = 'agent' AND status = 'suspended' AND suspended_until IS NOT NULL AND suspended_until <= NOW()`
+    );
 
-    let modified = false;
+    const [users, listingsRes] = await Promise.all([
+      getAllUsers(),
+      pool.query(`SELECT id, agent_id, agent_phone FROM listings`)
+    ]);
+
+    const listingOwners = listingsRes.rows;
     const agents = users
       .filter(u => u.role === 'agent' && u.status !== 'removed')
       .map(u => {
-        // Auto-check expired suspension
-        if (u.status === 'suspended' && u.suspendedUntil && new Date(u.suspendedUntil) <= now) {
-          u.status = 'active';
-          delete u.suspendedUntil;
-          delete u.suspensionReason;
-          delete u.suspendedAt;
-          modified = true;
-        }
-
         const agentPhone = cleanPhone(u.phone);
-        const roomCount = listings.filter(l => {
-          if (l.agentId && l.agentId === u.id) return true;
-          if (l.agentPhone && cleanPhone(l.agentPhone) === agentPhone) return true;
+        const roomCount = listingOwners.filter(l => {
+          if (l.agent_id && l.agent_id === u.id) return true;
+          if (l.agent_phone && cleanPhone(l.agent_phone) === agentPhone) return true;
           return false;
         }).length;
 
-        const { password: _, ...safeAgent } = u;
+        const safeAgent = sanitizeUser(u);
         return {
           ...safeAgent,
           status: safeAgent.status || 'active',
@@ -1479,48 +1419,47 @@ app.get('/api/admin/agents', (req, res) => {
         };
       });
 
-    if (modified) {
-      writeJsonFile(usersFilePath, users);
-    }
-
     res.json({ success: true, count: agents.length, data: agents });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Error fetching agents', error: err.message });
   }
 });
 
-// PATCH /api/admin/agents/:id/suspend (Suspend agent for specified duration)
-app.patch('/api/admin/agents/:id/suspend', (req, res) => {
+// PATCH /api/admin/agents/:id/suspend
+app.patch('/api/admin/agents/:id/suspend', async (req, res) => {
   try {
     const { id } = req.params;
-    const { durationHours, reason } = req.body;
+    const { durationHours, reason } = req.body || {};
 
     const hours = parseFloat(durationHours);
     if (isNaN(hours) || hours <= 0) {
       return res.status(400).json({ success: false, message: 'Valid duration in hours is required' });
     }
 
-    const users = readJsonFile(usersFilePath);
-    const agentIndex = users.findIndex(u => u.id === id && u.role === 'agent');
-
-    if (agentIndex === -1) {
-      return res.status(404).json({ success: false, message: 'Agent not found' });
-    }
-
     const suspendedUntil = new Date(Date.now() + hours * 3600 * 1000).toISOString();
     const suspensionReason = (reason || 'Misconduct or violation of housing guidelines').trim();
 
-    users[agentIndex].status = 'suspended';
-    users[agentIndex].suspendedUntil = suspendedUntil;
-    users[agentIndex].suspensionReason = suspensionReason;
-    users[agentIndex].suspendedAt = new Date().toISOString();
-    // Invalidate active browser session immediately (version += 1)
-    users[agentIndex].tokenVersion = (users[agentIndex].tokenVersion || 1) + 1;
-    delete users[agentIndex].sessionToken;
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET status = 'suspended',
+           suspended_until = $2::timestamptz,
+           suspension_reason = $3,
+           suspended_at = NOW(),
+           session_version = GREATEST(session_version, 1) + 1,
+           session_token = NULL
+       WHERE id = $1 AND role = 'agent'
+       RETURNING id, name, phone, password, role, area, status,
+                 suspended_until, suspension_reason, suspended_at, removed_at,
+                 session_version, session_token, session_expires_at,
+                 last_login_at, credentials_updated_at, previous_phones, created_at`,
+      [id, suspendedUntil, suspensionReason]
+    );
 
-    writeJsonFile(usersFilePath, users);
+    if (!rows[0]) {
+      return res.status(404).json({ success: false, message: 'Agent not found' });
+    }
 
-    const { password: _pw, sessionToken: _tok, ...safeAgent } = users[agentIndex];
+    const safeAgent = sanitizeUser(mapUserRow(rows[0]));
     res.json({
       success: true,
       message: `Agent ${safeAgent.name} suspended until ${new Date(suspendedUntil).toLocaleString()}`,
@@ -1531,28 +1470,31 @@ app.patch('/api/admin/agents/:id/suspend', (req, res) => {
   }
 });
 
-// PATCH /api/admin/agents/:id/unsuspend (Lift suspension immediately)
-app.patch('/api/admin/agents/:id/unsuspend', (req, res) => {
+// PATCH /api/admin/agents/:id/unsuspend
+app.patch('/api/admin/agents/:id/unsuspend', async (req, res) => {
   try {
     const { id } = req.params;
-    const users = readJsonFile(usersFilePath);
-    const agentIndex = users.findIndex(u => u.id === id && u.role === 'agent');
+    const { rows } = await pool.query(
+      `UPDATE users
+       SET status = 'active',
+           suspended_until = NULL,
+           suspension_reason = NULL,
+           suspended_at = NULL,
+           session_version = GREATEST(session_version, 1) + 1,
+           session_token = NULL
+       WHERE id = $1 AND role = 'agent'
+       RETURNING id, name, phone, password, role, area, status,
+                 suspended_until, suspension_reason, suspended_at, removed_at,
+                 session_version, session_token, session_expires_at,
+                 last_login_at, credentials_updated_at, previous_phones, created_at`,
+      [id]
+    );
 
-    if (agentIndex === -1) {
+    if (!rows[0]) {
       return res.status(404).json({ success: false, message: 'Agent not found' });
     }
 
-    users[agentIndex].status = 'active';
-    delete users[agentIndex].suspendedUntil;
-    delete users[agentIndex].suspensionReason;
-    delete users[agentIndex].suspendedAt;
-    // Version increment ensures old suspended tokens remain revoked
-    users[agentIndex].tokenVersion = (users[agentIndex].tokenVersion || 1) + 1;
-    delete users[agentIndex].sessionToken;
-
-    writeJsonFile(usersFilePath, users);
-
-    const { password: _pw, sessionToken: _tok, ...safeAgent } = users[agentIndex];
+    const safeAgent = sanitizeUser(mapUserRow(rows[0]));
     res.json({
       success: true,
       message: `Suspension lifted for agent ${safeAgent.name}. Account is now active.`,
@@ -1563,40 +1505,41 @@ app.patch('/api/admin/agents/:id/unsuspend', (req, res) => {
   }
 });
 
-// DELETE /api/admin/agents/:id (Permanently remove agent account and revoke session)
-app.delete('/api/admin/agents/:id', (req, res) => {
+// DELETE /api/admin/agents/:id
+app.delete('/api/admin/agents/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const users = readJsonFile(usersFilePath);
-    const agentIndex = users.findIndex(u => u.id === id);
+    const agentToDelete = await findUserById(id);
 
-    if (agentIndex === -1) {
+    if (!agentToDelete) {
       return res.status(404).json({ success: false, message: 'Agent not found' });
     }
-
-    const agentToDelete = users[agentIndex];
 
     if (agentToDelete.role === 'admin') {
       return res.status(403).json({ success: false, message: 'Main Admin account cannot be deleted' });
     }
 
-    // Mark as status: 'removed', increment version, and invalidate session token
-    users[agentIndex].status = 'removed';
-    users[agentIndex].removedAt = new Date().toISOString();
-    users[agentIndex].tokenVersion = (users[agentIndex].tokenVersion || 1) + 1;
-    delete users[agentIndex].sessionToken;
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE users
+         SET status = 'removed',
+             removed_at = NOW(),
+             session_version = GREATEST(session_version, 1) + 1,
+             session_token = NULL
+         WHERE id = $1`,
+        [id]
+      );
 
-    writeJsonFile(usersFilePath, users);
-
-    // Also update agent_applications.json so it is marked rejected/removed
-    const applications = readJsonFile(applicationsFilePath);
-    const updatedApps = applications.map(a => {
-      if (isPhoneMatch(a.phone, agentToDelete.phone)) {
-        return { ...a, status: 'rejected', reviewedAt: new Date().toISOString() };
+      const appsRes = await client.query(`SELECT id, phone FROM agent_applications`);
+      for (const a of appsRes.rows) {
+        if (isPhoneMatch(a.phone, agentToDelete.phone)) {
+          await client.query(
+            `UPDATE agent_applications SET status = 'rejected', reviewed_at = NOW() WHERE id = $1`,
+            [a.id]
+          );
+        }
       }
-      return a;
     });
-    writeJsonFile(applicationsFilePath, updatedApps);
 
     res.json({
       success: true,
@@ -1609,10 +1552,10 @@ app.delete('/api/admin/agents/:id', (req, res) => {
 });
 
 // ==========================================
-// 2B. GEOCODING & GPS SEARCH PROXY WITH IN-MEMORY CACHE
+// 2C. GEOCODING & GPS SEARCH PROXY WITH IN-MEMORY CACHE
 // ==========================================
 const geocodeCache = new Map();
-const GEOCODE_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+const GEOCODE_CACHE_TTL = 24 * 60 * 60 * 1000;
 
 const cleanAddressObj = (raw) => {
   if (!raw) return '';
@@ -1627,7 +1570,6 @@ const cleanAddressObj = (raw) => {
   return raw.display_name ? raw.display_name.split(',').slice(0, 3).join(', ') : '';
 };
 
-// GET /api/geocode/search?q=...
 app.get('/api/geocode/search', async (req, res) => {
   try {
     const q = (req.query.q || '').trim();
@@ -1676,7 +1618,6 @@ app.get('/api/geocode/search', async (req, res) => {
   }
 });
 
-// GET /api/geocode/reverse?lat=...&lng=...
 app.get('/api/geocode/reverse', async (req, res) => {
   try {
     const lat = parseFloat(req.query.lat);
@@ -1730,97 +1671,97 @@ app.get('/api/geocode/reverse', async (req, res) => {
 });
 
 // ==========================================
-// 3. ROOM LISTINGS & STATUS MANAGEMENT
+// 3. ROOM LISTINGS & STATUS MANAGEMENT (Neon Postgres + listing_media)
 // ==========================================
 
 // GET all listings
 app.get('/api/listings', async (req, res) => {
-  let listings = readJsonFile(listingsFilePath);
-  // Auto-recovery fallback: If listings are empty or sample only (due to ephemeral disk restart)
-  if (listings.length <= 3) {
-    // 1. Immediate fallback from repository backup file in GitHub
-    const backupListings = readJsonFile(listingsBackupFilePath, []);
-    if (Array.isArray(backupListings) && backupListings.length > listings.length) {
-      listings = backupListings;
-      fs.writeFileSync(listingsFilePath, JSON.stringify(listings, null, 2), 'utf8');
-      console.log(`[GitHub Backup] Fallback loaded ${listings.length} listings from listings_backup.json`);
-    }
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  try {
+    const [listings, authUser] = await Promise.all([
+      getAllListings(),
+      resolveOptionalAuthUser(req)
+    ]);
 
-    if (listings.length <= 3 && isCloudinaryConfigured) {
-      try {
-        await initDatabaseFromCloud();
-        listings = readJsonFile(listingsFilePath);
-        if (listings.length <= 3) {
-          await reconcileCloudinaryMedia();
-          listings = readJsonFile(listingsFilePath);
-        }
-      } catch (err) {
-        console.warn('Auto-sync in GET /api/listings failed:', err.message);
-      }
-    }
-  }
+    const canViewAllRooms = Boolean(authUser && (isAdminRole(authUser.role) || authUser.role === 'agent'));
 
-  const authUser = resolveOptionalAuthUser(req);
-  const canViewAllRooms = Boolean(authUser && (authUser.role === 'admin' || authUser.role === 'agent'));
-
-  const deleteRequests = readJsonFile(deleteRequestsFilePath);
-  const pendingListingIds = new Set(
-    deleteRequests.filter(r => r.status === 'pending').map(r => r.listingId)
-  );
-  const usersList = canViewAllRooms ? readJsonFile(usersFilePath) : [];
-
-  // Role-based visibility:
-  // - Public/Guest visitors ONLY receive available rooms (booked/occupied/reserved hidden)
-  // - Authenticated Agents & Admins receive ALL rooms (available + booked) with uploader metadata
-  const visibleListings = canViewAllRooms
-    ? listings.map(l => ({
-        ...enrichListingUploader(l, usersList),
-        hasPendingDeleteRequest: pendingListingIds.has(l.id)
-      }))
-    : listings
+    if (!canViewAllRooms) {
+      const visibleListings = listings
         .filter(isRoomAvailable)
         .map(sanitizePublicListing);
+      return res.json({ success: true, count: visibleListings.length, data: visibleListings });
+    }
 
-  res.json({ success: true, count: visibleListings.length, data: visibleListings });
+    const [pendingDelRes, usersList] = await Promise.all([
+      pool.query(`SELECT listing_id FROM delete_requests WHERE status = 'pending'`),
+      getAllUsers()
+    ]);
+
+    const pendingListingIds = new Set(pendingDelRes.rows.map(r => r.listing_id));
+    const visibleListings = listings.map(l => ({
+      ...enrichListingUploader(l, usersList),
+      hasPendingDeleteRequest: pendingListingIds.has(l.id)
+    }));
+
+    res.json({ success: true, count: visibleListings.length, data: visibleListings });
+  } catch (err) {
+    console.error('Error fetching listings:', err);
+    res.status(500).json({ success: false, message: 'Error fetching listings', error: err.message });
+  }
 });
 
-// GET single listing by ID (prevents direct API access / leakage of booked rooms to public users)
-app.get('/api/listings/:id', (req, res) => {
-  const authUser = resolveOptionalAuthUser(req);
-  const canViewAllRooms = Boolean(authUser && (authUser.role === 'admin' || authUser.role === 'agent'));
+// GET single listing by ID
+app.get('/api/listings/:id', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  try {
+    const [room, authUser] = await Promise.all([
+      getListingById(req.params.id),
+      resolveOptionalAuthUser(req)
+    ]);
 
-  const listings = readJsonFile(listingsFilePath);
-  const room = listings.find(l => l.id === req.params.id);
+    const canViewAllRooms = Boolean(authUser && (isAdminRole(authUser.role) || authUser.role === 'agent'));
 
-  if (!room) {
-    return res.status(404).json({ success: false, message: 'Room listing not found' });
+    if (!room) {
+      return res.status(404).json({ success: false, message: 'Room listing not found' });
+    }
+
+    if (!canViewAllRooms && !isRoomAvailable(room)) {
+      return res.status(403).json({
+        success: false,
+        code: 'ROOM_UNAVAILABLE',
+        message: 'This room is currently booked and not publicly accessible.'
+      });
+    }
+
+    if (!canViewAllRooms) {
+      return res.json({ success: true, data: sanitizePublicListing(room) });
+    }
+
+    const [usersList, pendingDelRes] = await Promise.all([
+      getAllUsers(),
+      pool.query(
+        `SELECT 1 FROM delete_requests WHERE status = 'pending' AND listing_id = $1 LIMIT 1`,
+        [room.id]
+      )
+    ]);
+
+    const hasPendingDeleteRequest = pendingDelRes.rows.length > 0;
+    res.json({ success: true, data: { ...enrichListingUploader(room, usersList), hasPendingDeleteRequest } });
+  } catch (err) {
+    console.error('Error fetching listing:', err);
+    res.status(500).json({ success: false, message: 'Error fetching listing', error: err.message });
   }
-
-  if (!canViewAllRooms && !isRoomAvailable(room)) {
-    return res.status(403).json({
-      success: false,
-      code: 'ROOM_UNAVAILABLE',
-      message: 'This room is currently booked and not publicly accessible.'
-    });
-  }
-
-  if (!canViewAllRooms) {
-    return res.json({ success: true, data: sanitizePublicListing(room) });
-  }
-
-  const usersList = readJsonFile(usersFilePath);
-  const deleteRequests = readJsonFile(deleteRequestsFilePath);
-  const hasPendingDeleteRequest = deleteRequests.some(
-    r => r.status === 'pending' && r.listingId === room.id
-  );
-  res.json({ success: true, data: { ...enrichListingUploader(room, usersList), hasPendingDeleteRequest } });
 });
 
-// PATCH /api/listings/:id/status (Main Admin or Agent updates room status)
-app.patch('/api/listings/:id/status', requireAuth, (req, res) => {
+// PATCH /api/listings/:id/status
+app.patch('/api/listings/:id/status', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const { status } = req.body; // 'available' | 'occupied' | 'reserved'
+    const { status } = req.body || {};
 
     if (!['available', 'occupied', 'reserved'].includes(status)) {
       return res.status(400).json({
@@ -1829,15 +1770,12 @@ app.patch('/api/listings/:id/status', requireAuth, (req, res) => {
       });
     }
 
-    const listings = readJsonFile(listingsFilePath);
-    const index = listings.findIndex(l => l.id === id);
-
-    if (index === -1) {
+    const existing = await getListingById(id);
+    if (!existing) {
       return res.status(404).json({ success: false, message: 'Room listing not found' });
     }
 
-    // Permission check: Admin can update any listing; Agent can only update their own listings
-    if (req.user.role !== 'admin' && listings[index].agentId !== req.user.id && !isPhoneMatch(listings[index].agentPhone, req.user.phone)) {
+    if (req.user.role !== 'admin' && existing.agentId !== req.user.id && !isPhoneMatch(existing.agentPhone, req.user.phone)) {
       return res.status(403).json({
         success: false,
         code: 'FORBIDDEN',
@@ -1845,33 +1783,38 @@ app.patch('/api/listings/:id/status', requireAuth, (req, res) => {
       });
     }
 
-    listings[index].status = status;
-    listings[index].statusUpdatedAt = new Date().toISOString();
-    writeJsonFile(listingsFilePath, listings);
+    await pool.query(
+      `UPDATE listings
+       SET status = $2,
+           is_booked = ($2 <> 'available'),
+           status_updated_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $1`,
+      [id, status]
+    );
 
+    const updated = await getListingById(id);
     res.json({
       success: true,
       message: `Room status updated to ${status}`,
-      data: listings[index]
+      data: updated
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Error updating room status', error: err.message });
   }
 });
 
-// PUT /api/listings/:id (Update room details: title, description, rent, location, amenities, landlord info)
-app.put('/api/listings/:id', requireAuth, (req, res) => {
+// PUT /api/listings/:id
+app.put('/api/listings/:id', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const listings = readJsonFile(listingsFilePath);
-    const index = listings.findIndex(l => l.id === id);
+    const current = await getListingById(id);
 
-    if (index === -1) {
+    if (!current) {
       return res.status(404).json({ success: false, message: 'Room listing not found' });
     }
 
-    // Permission check: Admin can update any listing; Agent can only update their own listings
-    if (req.user.role !== 'admin' && listings[index].agentId !== req.user.id && !isPhoneMatch(listings[index].agentPhone, req.user.phone)) {
+    if (req.user.role !== 'admin' && current.agentId !== req.user.id && !isPhoneMatch(current.agentPhone, req.user.phone)) {
       return res.status(403).json({
         success: false,
         code: 'FORBIDDEN',
@@ -1879,7 +1822,6 @@ app.put('/api/listings/:id', requireAuth, (req, res) => {
       });
     }
 
-    const current = listings[index];
     const {
       title,
       description,
@@ -1897,54 +1839,110 @@ app.put('/api/listings/:id', requireAuth, (req, res) => {
       longitude,
       address,
       customCategories
-    } = req.body;
+    } = req.body || {};
 
-    if (title !== undefined) current.title = String(title).trim() || current.title;
-    if (description !== undefined) current.description = String(description).trim();
+    let nextTitle = current.title;
+    let nextDescription = current.description;
+    let nextRent = current.rentAmount;
+    let nextPriceGroup = current.priceGroup;
+    let nextElec = current.electricityPerUnit;
+    let nextStatus = current.status;
+    let statusChanged = false;
+    let nextLandlordAtPG = current.landlordAtPG;
+    let nextLandlordName = current.landlordName;
+    let nextLandlordPhone = current.landlordPhone;
+    let nextElecBackup = current.electricityBackup;
+    let nextAcRoom = current.acRoom;
+    let nextWaterGeyser = current.waterGeyser;
+    let nextLat = current.latitude;
+    let nextLng = current.longitude;
+    let nextAddress = current.address;
+    let nextCategories = current.customCategories || [];
+
+    if (title !== undefined) nextTitle = String(title).trim() || current.title;
+    if (description !== undefined) nextDescription = String(description).trim();
     if (rentAmount !== undefined) {
       const parsedRent = Number(rentAmount);
       if (!isNaN(parsedRent) && parsedRent > 0) {
-        current.rentAmount = parsedRent;
-        // Auto-compute priceGroup if not provided explicitly
+        nextRent = parsedRent;
         if (!priceGroup || priceGroup === 'budget') {
-          if (parsedRent <= 8000) current.priceGroup = 'standard';
-          else current.priceGroup = 'premium';
+          nextPriceGroup = parsedRent <= 8000 ? 'standard' : 'premium';
         }
       }
     }
     if (priceGroup && ['standard', 'premium'].includes(priceGroup)) {
-      current.priceGroup = priceGroup;
+      nextPriceGroup = priceGroup;
     } else if (priceGroup === 'budget') {
-      current.priceGroup = 'standard';
+      nextPriceGroup = 'standard';
     }
     if (electricityPerUnit !== undefined) {
       const parsedElec = parseFloat(electricityPerUnit);
-      if (!isNaN(parsedElec)) current.electricityPerUnit = parsedElec;
+      if (!isNaN(parsedElec)) nextElec = parsedElec;
     }
     if (status && ['available', 'occupied', 'reserved'].includes(status)) {
-      current.status = status;
-      current.statusUpdatedAt = new Date().toISOString();
+      nextStatus = status;
+      statusChanged = true;
     }
-    if (landlordAtPG !== undefined) current.landlordAtPG = landlordAtPG === true || landlordAtPG === 'true';
-    if (landlordName !== undefined) current.landlordName = String(landlordName).trim();
-    if (landlordPhone !== undefined) current.landlordPhone = String(landlordPhone).trim();
-    if (electricityBackup !== undefined) current.electricityBackup = electricityBackup === true || electricityBackup === 'true';
-    if (acRoom !== undefined) current.acRoom = acRoom === true || acRoom === 'true';
-    if (waterGeyser !== undefined) current.waterGeyser = waterGeyser === true || waterGeyser === 'true';
-    if (latitude !== undefined && !isNaN(parseFloat(latitude))) current.latitude = parseFloat(latitude);
-    if (longitude !== undefined && !isNaN(parseFloat(longitude))) current.longitude = parseFloat(longitude);
-    if (address !== undefined) current.address = String(address).trim();
-    if (Array.isArray(customCategories)) current.customCategories = customCategories;
-    
-    current.updatedAt = new Date().toISOString();
+    if (landlordAtPG !== undefined) nextLandlordAtPG = landlordAtPG === true || landlordAtPG === 'true';
+    if (landlordName !== undefined) nextLandlordName = String(landlordName).trim();
+    if (landlordPhone !== undefined) nextLandlordPhone = String(landlordPhone).trim();
+    if (electricityBackup !== undefined) nextElecBackup = electricityBackup === true || electricityBackup === 'true';
+    if (acRoom !== undefined) nextAcRoom = acRoom === true || acRoom === 'true';
+    if (waterGeyser !== undefined) nextWaterGeyser = waterGeyser === true || waterGeyser === 'true';
+    if (latitude !== undefined && !isNaN(parseFloat(latitude))) nextLat = parseFloat(latitude);
+    if (longitude !== undefined && !isNaN(parseFloat(longitude))) nextLng = parseFloat(longitude);
+    if (address !== undefined) nextAddress = String(address).trim();
+    if (Array.isArray(customCategories)) nextCategories = customCategories;
 
-    listings[index] = current;
-    writeJsonFile(listingsFilePath, listings);
+    await pool.query(
+      `UPDATE listings
+       SET title = $2,
+           description = $3,
+           rent_amount = $4,
+           electricity_per_unit = $5,
+           price_group = $6,
+           status = $7,
+           is_booked = ($7 <> 'available'),
+           landlord_at_pg = $8,
+           landlord_name = $9,
+           landlord_phone = $10,
+           electricity_backup = $11,
+           ac_room = $12,
+           water_geyser = $13,
+           latitude = $14,
+           longitude = $15,
+           address = $16,
+           custom_categories = $17::jsonb,
+           status_updated_at = CASE WHEN $18 THEN NOW() ELSE status_updated_at END,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [
+        id,
+        nextTitle,
+        nextDescription,
+        nextRent,
+        nextElec,
+        nextPriceGroup,
+        nextStatus,
+        nextLandlordAtPG,
+        nextLandlordName,
+        nextLandlordPhone,
+        nextElecBackup,
+        nextAcRoom,
+        nextWaterGeyser,
+        nextLat,
+        nextLng,
+        nextAddress,
+        JSON.stringify(nextCategories),
+        statusChanged
+      ]
+    );
 
+    const updated = await getListingById(id);
     res.json({
       success: true,
       message: 'Room details updated successfully',
-      data: current
+      data: updated
     });
   } catch (err) {
     console.error('Error updating listing details:', err);
@@ -1952,8 +1950,7 @@ app.put('/api/listings/:id', requireAuth, (req, res) => {
   }
 });
 
-
-// POST new listing with video, photo, and Landlord Contact info
+// POST new listing with 3-part video/image uploads (sleeping, kitchen, washing) -> Cloudinary URLs & public_ids saved in listing_media
 app.post(
   '/api/listings',
   requireAuth,
@@ -1961,8 +1958,11 @@ app.post(
     { name: 'video_sleeping', maxCount: 1 },
     { name: 'video_kitchen', maxCount: 1 },
     { name: 'video_washing', maxCount: 1 },
-    { name: 'video', maxCount: 1 }, // legacy fallback
-    { name: 'image', maxCount: 1 }
+    { name: 'video', maxCount: 1 }, // legacy fallback for sleeping
+    { name: 'image_sleeping', maxCount: 1 },
+    { name: 'image_kitchen', maxCount: 1 },
+    { name: 'image_washing', maxCount: 1 },
+    { name: 'image', maxCount: 1 } // cover image
   ]),
   async (req, res) => {
     try {
@@ -1987,16 +1987,19 @@ app.post(
         videoUrl_kitchen,
         videoUrl_washing,
         videoUrl: fallbackVideoUrl,
+        imageUrl_sleeping,
+        imageUrl_kitchen,
+        imageUrl_washing,
         imageUrl: fallbackImageUrl,
         agentId,
         agentName
-      } = req.body;
+      } = req.body || {};
 
       if (!title || !rentAmount) {
         return res.status(400).json({ success: false, message: 'Title and Rent amount are required' });
       }
 
-      // Check presence of all 3 mandatory tree sections
+      // Check presence of all 3 mandatory video tree sections
       const sleepingFile = req.files?.['video_sleeping']?.[0] || req.files?.['video']?.[0];
       const sleepingUrlFallback = videoUrl_sleeping || fallbackVideoUrl;
       const hasSleeping = Boolean(sleepingFile || (sleepingUrlFallback && sleepingUrlFallback.trim()));
@@ -2021,63 +2024,96 @@ app.post(
         });
       }
 
-      // Upload all 3 video tree nodes to Cloudinary concurrently
+      // Upload video sections to Cloudinary and retain only url + publicId
       const uploadVideoSection = async (file, fallbackUrl, label) => {
         if (file) {
-          const cloudUrl = await uploadFileToCloudinary(file.path, 'video', 'unistay_rooms/videos');
-          if (cloudUrl) {
-            console.log(`[Cloudinary] ${label} video stored at: ${cloudUrl}`);
-            return cloudUrl;
+          const uploaded = await uploadFileToCloudinary(file.path, 'video', 'unistay_rooms/videos');
+          if (uploaded?.url) {
+            console.log(`[Cloudinary] ${label} video stored at: ${uploaded.url} (public_id: ${uploaded.publicId})`);
+            return {
+              url: optimizeVideoUrl(uploaded.url),
+              publicId: uploaded.publicId
+            };
           }
-          return `/uploads/videos/${file.filename}`;
+          return {
+            url: `/uploads/videos/${file.filename}`,
+            publicId: null
+          };
         }
-        return (fallbackUrl || '').trim();
+        const trimmed = (fallbackUrl || '').trim();
+        const parsed = parseCloudinaryUrl(trimmed);
+        return {
+          url: optimizeVideoUrl(trimmed),
+          publicId: parsed?.publicId || null
+        };
       };
 
-      const [finalSleepingUrl, finalKitchenUrl, finalWashingUrl] = await Promise.all([
-        uploadVideoSection(sleepingFile, sleepingUrlFallback, 'Sleeping Room'),
-        uploadVideoSection(kitchenFile, kitchenUrlFallback, 'Kitchen'),
-        uploadVideoSection(washingFile, washingUrlFallback, 'Washing Room')
+      // Upload optional image sections (cover, sleeping, kitchen, washing) to Cloudinary and retain url + publicId
+      const uploadImageSection = async (file, fallbackUrl, label) => {
+        if (file) {
+          const uploaded = await uploadFileToCloudinary(file.path, 'image', 'unistay_rooms/images');
+          if (uploaded?.url) {
+            console.log(`[Cloudinary] ${label} photo stored at: ${uploaded.url} (public_id: ${uploaded.publicId})`);
+            return {
+              url: uploaded.url,
+              publicId: uploaded.publicId
+            };
+          }
+          return {
+            url: `/uploads/images/${file.filename}`,
+            publicId: null
+          };
+        }
+        const trimmed = (fallbackUrl || '').trim();
+        if (!trimmed) return null;
+        const parsed = parseCloudinaryUrl(trimmed);
+        return {
+          url: trimmed,
+          publicId: parsed?.publicId || null
+        };
+      };
+
+      // Upload the 3 video sections sequentially so large video streams don't saturate/reset the connection
+      const sleepingVideo = await uploadVideoSection(sleepingFile, sleepingUrlFallback, 'Sleeping Room');
+      const kitchenVideo = await uploadVideoSection(kitchenFile, kitchenUrlFallback, 'Kitchen');
+      const washingVideo = await uploadVideoSection(washingFile, washingUrlFallback, 'Washing Room');
+
+      const [
+        coverImage,
+        sleepingImage,
+        kitchenImage,
+        washingImage
+      ] = await Promise.all([
+        uploadImageSection(req.files?.['image']?.[0], fallbackImageUrl, 'Cover'),
+        uploadImageSection(req.files?.['image_sleeping']?.[0], imageUrl_sleeping, 'Sleeping Room'),
+        uploadImageSection(req.files?.['image_kitchen']?.[0], imageUrl_kitchen, 'Kitchen'),
+        uploadImageSection(req.files?.['image_washing']?.[0], imageUrl_washing, 'Washing Room')
       ]);
 
-      const videoTree = {
-        root: {
-          id: 'sleeping_room',
-          title: 'Sleeping Room',
-          role: 'root',
-          url: optimizeVideoUrl(finalSleepingUrl)
-        },
-        left: {
-          id: 'kitchen',
-          title: 'Kitchen',
-          role: 'left',
-          url: optimizeVideoUrl(finalKitchenUrl)
-        },
-        right: {
-          id: 'washing_room',
-          title: 'Washing Room',
-          role: 'right',
-          url: optimizeVideoUrl(finalWashingUrl)
-        }
-      };
+      const mediaEntries = [
+        { mediaKind: 'video', section: 'sleeping', url: sleepingVideo.url, publicId: sleepingVideo.publicId },
+        { mediaKind: 'video', section: 'kitchen', url: kitchenVideo.url, publicId: kitchenVideo.publicId },
+        { mediaKind: 'video', section: 'washing', url: washingVideo.url, publicId: washingVideo.publicId }
+      ];
 
-      const finalVideoUrl = videoTree.root.url || videoTree.left.url || videoTree.right.url;
-
-      let finalImages = [];
-      if (req.files && req.files['image'] && req.files['image'][0]) {
-        const imageFile = req.files['image'][0];
-        // Stream image to Cloudinary
-        const cloudImageUrl = await uploadFileToCloudinary(imageFile.path, 'image', 'unistay_rooms/images');
-        if (cloudImageUrl) {
-          finalImages.push(cloudImageUrl);
-          console.log(`[Cloudinary] Cover photo stored permanently at: ${cloudImageUrl}`);
-        } else {
-          finalImages.push(`/uploads/images/${imageFile.filename}`);
-        }
-      } else if (fallbackImageUrl) {
-        finalImages.push(fallbackImageUrl);
-      } else {
-        finalImages.push('https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?auto=format&fit=crop&w=800&q=80');
+      if (sleepingImage?.url) {
+        mediaEntries.push({ mediaKind: 'image', section: 'sleeping', url: sleepingImage.url, publicId: sleepingImage.publicId });
+      }
+      if (kitchenImage?.url) {
+        mediaEntries.push({ mediaKind: 'image', section: 'kitchen', url: kitchenImage.url, publicId: kitchenImage.publicId });
+      }
+      if (washingImage?.url) {
+        mediaEntries.push({ mediaKind: 'image', section: 'washing', url: washingImage.url, publicId: washingImage.publicId });
+      }
+      if (coverImage?.url) {
+        mediaEntries.push({ mediaKind: 'image', section: 'cover', url: coverImage.url, publicId: coverImage.publicId });
+      } else if (!sleepingImage?.url && !kitchenImage?.url && !washingImage?.url) {
+        mediaEntries.push({
+          mediaKind: 'image',
+          section: 'cover',
+          url: 'https://images.unsplash.com/photo-1522771739844-6a9f6d5f14af?auto=format&fit=crop&w=800&q=80',
+          publicId: null
+        });
       }
 
       let parsedCategories = [];
@@ -2093,50 +2129,76 @@ app.post(
       const rentNum = parseFloat(rentAmount);
       let calculatedPriceGroup = priceGroup;
       if (!calculatedPriceGroup || calculatedPriceGroup === 'auto' || calculatedPriceGroup === 'budget') {
-        if (rentNum <= 8000) calculatedPriceGroup = 'standard';
-        else calculatedPriceGroup = 'premium';
+        calculatedPriceGroup = rentNum <= 8000 ? 'standard' : 'premium';
       }
 
-      // Enforce verified agent identity from server-side authenticated session
+      const finalStatus = ['available', 'occupied', 'reserved'].includes(status) ? status : 'available';
       const finalAgentId = req.user.role === 'admin' ? (agentId || req.user.id) : req.user.id;
       const finalAgentName = req.user.role === 'admin' ? (agentName || req.user.name) : req.user.name;
       const finalAgentPhone = req.user.phone || '';
+      const listingId = `house-${Date.now()}`;
 
-      const newListing = {
-        id: `house-${Date.now()}`,
-        title: title.trim(),
-        description: (description || '').trim(),
-        rentAmount: rentNum,
-        electricityPerUnit: parseFloat(electricityPerUnit) || 8.0,
-        priceGroup: calculatedPriceGroup,
-        status: ['available', 'occupied', 'reserved'].includes(status) ? status : 'available',
-        landlordAtPG: landlordAtPG === 'true' || landlordAtPG === true,
-        landlordName: (landlordName || '').trim(),
-        landlordPhone: (landlordPhone || '').trim(),
-        electricityBackup: electricityBackup === 'true' || electricityBackup === true,
-        acRoom: acRoom === 'true' || acRoom === true,
-        waterGeyser: waterGeyser === 'true' || waterGeyser === true,
-        latitude: parseFloat(latitude) || 28.5355,
-        longitude: parseFloat(longitude) || 77.2090,
-        address: (address || 'Near Student University Hub').trim(),
-        videoUrl: finalVideoUrl,
-        videoTree: videoTree,
-        images: finalImages,
-        customCategories: parsedCategories,
-        agentId: finalAgentId,
-        agentName: finalAgentName,
-        agentPhone: finalAgentPhone,
-        createdAt: new Date().toISOString()
-      };
+      // Verify agent_id FK exists if admin passed a custom agentId; otherwise fall back to req.user.id
+      let verifiedAgentId = req.user.id;
+      if (finalAgentId && finalAgentId !== req.user.id) {
+        const targetAgent = await findUserById(finalAgentId);
+        if (targetAgent) {
+          verifiedAgentId = targetAgent.id;
+        }
+      }
 
-      const listings = readJsonFile(listingsFilePath);
-      listings.unshift(newListing);
-      writeJsonFile(listingsFilePath, listings);
+      await withTransaction(async (client) => {
+        await client.query(
+          `INSERT INTO listings (
+             id, title, description, rent_amount, electricity_per_unit, price_group,
+             status, is_booked, landlord_at_pg, landlord_name, landlord_phone,
+             electricity_backup, ac_room, water_geyser, latitude, longitude, address,
+             custom_categories, agent_id, agent_name, agent_phone
+           ) VALUES (
+             $1, $2, $3, $4, $5, $6,
+             $7, ($7 <> 'available'), $8, $9, $10,
+             $11, $12, $13, $14, $15, $16,
+             $17::jsonb, $18, $19, $20
+           )`,
+          [
+            listingId,
+            title.trim(),
+            (description || '').trim(),
+            rentNum,
+            parseFloat(electricityPerUnit) || 8.0,
+            calculatedPriceGroup,
+            finalStatus,
+            landlordAtPG === 'true' || landlordAtPG === true,
+            (landlordName || '').trim(),
+            (landlordPhone || '').trim(),
+            electricityBackup === 'true' || electricityBackup === true,
+            acRoom === 'true' || acRoom === true,
+            waterGeyser === 'true' || waterGeyser === true,
+            parseFloat(latitude) || 28.5355,
+            parseFloat(longitude) || 77.2090,
+            (address || 'Near Student University Hub').trim(),
+            JSON.stringify(parsedCategories),
+            verifiedAgentId,
+            finalAgentName,
+            finalAgentPhone
+          ]
+        );
 
+        for (const m of mediaEntries) {
+          if (!m.url) continue;
+          await client.query(
+            `INSERT INTO listing_media (listing_id, media_kind, section, url, public_id)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [listingId, m.mediaKind, m.section, m.url, m.publicId || null]
+          );
+        }
+      });
+
+      const createdListing = await getListingById(listingId);
       res.status(201).json({
         success: true,
         message: 'Room listing added successfully',
-        data: newListing
+        data: createdListing
       });
     } catch (err) {
       console.error('Error creating listing:', err);
@@ -2145,47 +2207,61 @@ app.post(
   }
 );
 
-// DELETE a listing (Main Admin or Listing Owner)
+// DELETE a listing (Main Admin / Super Admin or Owning Agent) — strict atomic-style cascade across Cloudinary + Neon Postgres
 app.delete('/api/listings/:id', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    let listings = readJsonFile(listingsFilePath);
-    const existing = listings.find(l => l.id === id);
+    const [existing, mediaRows] = await Promise.all([
+      getListingById(id),
+      getListingMediaRows(id)
+    ]);
+
     if (!existing) {
-      return res.status(404).json({ success: false, message: 'Listing not found' });
+      return res.status(404).json({ success: false, code: 'NOT_FOUND', message: 'Listing not found' });
     }
 
-    // Permission check
-    if (req.user.role !== 'admin' && existing.agentId !== req.user.id && !isPhoneMatch(existing.agentPhone, req.user.phone)) {
+    const isOwner = existing.agentId === req.user.id || (existing.agentPhone && isPhoneMatch(existing.agentPhone, req.user.phone));
+    if (!isAdminRole(req.user.role) && !isOwner) {
       return res.status(403).json({
         success: false,
         code: 'FORBIDDEN',
-        message: 'Only Main Admin or the listing creator can delete this listing.'
+        message: 'Only Main Admin or the owning Agent can delete this listing.'
       });
     }
 
-    // Automatically delete videoTree, video, and photo assets from Cloudinary / local storage
-    await purgeListingMedia(existing);
+    // Step 1: Strictly purge all Cloudinary media assets (listing_media + videoUrl/videoTree/images fallback).
+    // Aborts on non-404 Cloudinary auth/5xx/network errors so Postgres rows are NOT deleted while cloud media remains orphaned.
+    const purgeSummary = await purgeListingMediaStrict(mediaRows, existing);
 
-    listings = listings.filter(l => l.id !== id);
-    writeJsonFile(listingsFilePath, listings);
-
-    // Also mark any pending delete request for this listing as approved
-    const deleteRequests = readJsonFile(deleteRequestsFilePath);
-    let updatedRequests = false;
-    deleteRequests.forEach(r => {
-      if (r.listingId === id && r.status === 'pending') {
-        r.status = 'approved';
-        r.reviewedAt = new Date().toISOString();
-        updatedRequests = true;
-      }
+    // Step 2: Only after media deletion succeeds (or returns not found / 404), run atomic Postgres transaction
+    await withTransaction(async (client) => {
+      await client.query(`DELETE FROM listing_media WHERE listing_id = $1`, [id]);
+      await client.query(`DELETE FROM listings WHERE id = $1`, [id]);
+      await client.query(
+        `UPDATE delete_requests
+         SET status = 'approved', reviewed_at = NOW()
+         WHERE listing_id = $1 AND status = 'pending'`,
+        [id]
+      );
     });
-    if (updatedRequests) {
-      writeJsonFile(deleteRequestsFilePath, deleteRequests);
-    }
 
-    res.json({ success: true, message: 'Listing and cloud media deleted successfully' });
+    res.status(200).json({
+      success: true,
+      listingId: id,
+      purgedMedia: purgeSummary,
+      message: 'Listing, 3-part video walkthrough, and photos permanently deleted from Cloudinary and Neon Postgres.'
+    });
   } catch (err) {
+    if (err instanceof MediaPurgeError) {
+      return res.status(err.statusCode || 502).json({
+        success: false,
+        code: 'CLOUDINARY_PURGE_FAILED',
+        message: 'Failed to delete media from Cloudinary; listing was preserved in Neon Postgres to avoid orphaned files.',
+        error: err.message,
+        failedAssets: err.failedAssets
+      });
+    }
+    console.error('Error deleting listing:', err);
     res.status(500).json({ success: false, message: 'Error deleting listing', error: err.message });
   }
 });
@@ -2194,114 +2270,166 @@ app.delete('/api/listings/:id', requireAuth, async (req, res) => {
 // 4. LISTING DELETION REQUESTS (AGENT -> ADMIN)
 // ==========================================
 
-// POST /api/listings/:id/delete-request (Agent submits deletion request with reason)
-app.post('/api/listings/:id/delete-request', requireAuth, (req, res) => {
+// POST /api/listings/:id/delete-request
+app.post('/api/listings/:id/delete-request', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
-    const { reason } = req.body;
+    const { reason } = req.body || {};
 
     if (!reason || !reason.trim()) {
       return res.status(400).json({ success: false, message: 'Reason for deletion is required.' });
     }
 
-    const listings = readJsonFile(listingsFilePath);
-    const listing = listings.find(l => l.id === id);
+    const listing = await getListingById(id);
     if (!listing) {
       return res.status(404).json({ success: false, message: 'Listing not found.' });
     }
 
-    const deleteRequests = readJsonFile(deleteRequestsFilePath);
-    const existingPending = deleteRequests.find(r => r.listingId === id && r.status === 'pending');
-    if (existingPending) {
+    const existingPending = await pool.query(
+      `SELECT id FROM delete_requests WHERE listing_id = $1 AND status = 'pending' LIMIT 1`,
+      [id]
+    );
+    if (existingPending.rows.length > 0) {
       return res.status(400).json({
         success: false,
         message: 'A deletion request for this listing is already pending Main Admin approval.'
       });
     }
 
-    const newRequest = {
-      id: `del-req-${Date.now()}`,
-      listingId: id,
-      listingTitle: listing.title,
-      listingRent: listing.rentAmount,
-      listingAddress: listing.address,
-      listingImage: listing.images && listing.images[0] ? listing.images[0] : '',
-      agentId: req.user.id,
-      agentName: req.user.name,
-      agentPhone: req.user.phone || '',
-      reason: reason.trim(),
-      status: 'pending', // 'pending' | 'approved' | 'rejected'
-      createdAt: new Date().toISOString()
-    };
-
-    deleteRequests.unshift(newRequest);
-    writeJsonFile(deleteRequestsFilePath, deleteRequests);
+    const delReqId = `del-req-${Date.now()}`;
+    const { rows } = await pool.query(
+      `INSERT INTO delete_requests (
+         id, listing_id, listing_title, listing_rent, listing_address, listing_image,
+         agent_id, agent_name, agent_phone, reason, status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending')
+       RETURNING id, listing_id, listing_title, listing_rent, listing_address, listing_image,
+                 agent_id, agent_name, agent_phone, reason, status, reviewed_at, created_at`,
+      [
+        delReqId,
+        id,
+        listing.title,
+        listing.rentAmount,
+        listing.address,
+        listing.images && listing.images[0] ? listing.images[0] : '',
+        req.user.id,
+        req.user.name,
+        req.user.phone || '',
+        reason.trim()
+      ]
+    );
 
     res.status(201).json({
       success: true,
       message: 'Deletion request submitted for Main Admin approval.',
-      data: newRequest
+      data: mapDeleteRequestRow(rows[0])
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Error creating deletion request', error: err.message });
   }
 });
 
-// GET /api/delete-requests (Main Admin views all deletion requests)
-app.get('/api/delete-requests', requireAdmin, (req, res) => {
-  const deleteRequests = readJsonFile(deleteRequestsFilePath);
-  res.json({ success: true, count: deleteRequests.length, data: deleteRequests });
+// GET /api/delete-requests
+app.get('/api/delete-requests', requireAdmin, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, listing_id, listing_title, listing_rent, listing_address, listing_image,
+              agent_id, agent_name, agent_phone, reason, status, reviewed_at, created_at
+       FROM delete_requests
+       ORDER BY created_at DESC`
+    );
+    const deleteRequests = rows.map(mapDeleteRequestRow);
+    res.json({ success: true, count: deleteRequests.length, data: deleteRequests });
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'Error fetching deletion requests', error: err.message });
+  }
 });
 
-// PATCH /api/delete-requests/:id (Main Admin approves or rejects deletion request)
+// PATCH /api/delete-requests/:id
 app.patch('/api/delete-requests/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { action } = req.body; // 'approve' | 'reject'
+    const { action } = req.body || {}; // 'approve' | 'reject'
 
     if (!['approve', 'reject'].includes(action)) {
       return res.status(400).json({ success: false, message: 'Action must be "approve" or "reject"' });
     }
 
-    const deleteRequests = readJsonFile(deleteRequestsFilePath);
-    const reqIndex = deleteRequests.findIndex(r => r.id === id);
+    const existingRes = await pool.query(
+      `SELECT id, listing_id, listing_title, listing_rent, listing_address, listing_image,
+              agent_id, agent_name, agent_phone, reason, status, reviewed_at, created_at
+       FROM delete_requests
+       WHERE id = $1
+       LIMIT 1`,
+      [id]
+    );
 
-    if (reqIndex === -1) {
+    if (!existingRes.rows[0]) {
       return res.status(404).json({ success: false, message: 'Deletion request not found' });
     }
 
-    const deleteReq = deleteRequests[reqIndex];
-    deleteReq.status = action === 'approve' ? 'approved' : 'rejected';
-    deleteReq.reviewedAt = new Date().toISOString();
-    deleteRequests[reqIndex] = deleteReq;
-    writeJsonFile(deleteRequestsFilePath, deleteRequests);
+    const deleteReq = mapDeleteRequestRow(existingRes.rows[0]);
+    const nextStatus = action === 'approve' ? 'approved' : 'rejected';
 
-    // If approved, delete the listing from listings.json and purge cloud assets
+    let purgeSummary = null;
     if (action === 'approve') {
-      let listings = readJsonFile(listingsFilePath);
-      const listingToDelete = listings.find(l => l.id === deleteReq.listingId);
-      if (listingToDelete) {
-        await purgeListingMedia(listingToDelete);
+      const [listingToDelete, mediaRows] = await Promise.all([
+        getListingById(deleteReq.listingId),
+        getListingMediaRows(deleteReq.listingId)
+      ]);
+      if (listingToDelete || mediaRows.length > 0) {
+        purgeSummary = await purgeListingMediaStrict(mediaRows, listingToDelete);
       }
-      listings = listings.filter(l => l.id !== deleteReq.listingId);
-      writeJsonFile(listingsFilePath, listings);
     }
+
+    const updatedReqRow = await withTransaction(async (client) => {
+      if (action === 'approve') {
+        await client.query(`DELETE FROM listing_media WHERE listing_id = $1`, [deleteReq.listingId]);
+        await client.query(`DELETE FROM listings WHERE id = $1`, [deleteReq.listingId]);
+        await client.query(
+          `UPDATE delete_requests
+           SET status = 'approved', reviewed_at = NOW()
+           WHERE listing_id = $1 AND status = 'pending' AND id <> $2`,
+          [deleteReq.listingId, id]
+        );
+      }
+
+      const updateRes = await client.query(
+        `UPDATE delete_requests
+         SET status = $2, reviewed_at = NOW()
+         WHERE id = $1
+         RETURNING id, listing_id, listing_title, listing_rent, listing_address, listing_image,
+                   agent_id, agent_name, agent_phone, reason, status, reviewed_at, created_at`,
+        [id, nextStatus]
+      );
+
+      return updateRes.rows[0];
+    });
 
     res.json({
       success: true,
-      message: `Listing deletion request ${action === 'approve' ? 'Approved (Listing & cloud media removed)' : 'Rejected'} successfully.`,
-      data: deleteReq
+      purgedMedia: purgeSummary,
+      message: `Listing deletion request ${action === 'approve' ? 'Approved (Listing & cloud media permanently removed)' : 'Rejected'} successfully.`,
+      data: mapDeleteRequestRow(updatedReqRow)
     });
   } catch (err) {
+    if (err instanceof MediaPurgeError) {
+      return res.status(err.statusCode || 502).json({
+        success: false,
+        code: 'CLOUDINARY_PURGE_FAILED',
+        message: 'Failed to delete media from Cloudinary; listing and deletion request were preserved to avoid orphaned files.',
+        error: err.message,
+        failedAssets: err.failedAssets
+      });
+    }
     res.status(500).json({ success: false, message: 'Error processing deletion request', error: err.message });
   }
 });
 
 // ==========================================
-// 5. CLOUDINARY STORAGE USAGE MONITORING (ADMIN ONLY)
+// 5. CLOUDINARY MEDIA USAGE MONITORING (ADMIN ONLY)
 // ==========================================
 
-// GET /api/admin/cloudinary/usage (Main Admin monitors real-time storage & bandwidth)
+// GET /api/admin/cloudinary/usage
 app.get('/api/admin/cloudinary/usage', requireAdmin, async (req, res) => {
   if (!isCloudinaryConfigured) {
     return res.status(400).json({
@@ -2348,105 +2476,79 @@ app.get('/api/admin/cloudinary/usage', requireAdmin, async (req, res) => {
   }
 });
 
-// POST /api/admin/reconnect-cloudinary (Trigger manual media and database reconciliation from Cloudinary)
-app.post('/api/admin/reconnect-cloudinary', requireAdmin, async (req, res) => {
+// GET /api/admin/backup-download — Streams a live JSON snapshot directly from Neon Postgres (no disk mirroring)
+app.get('/api/admin/backup-download', requireAdmin, async (req, res) => {
   try {
-    const result = await reconcileCloudinaryMedia();
-    res.json(result);
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Reconciliation failed', error: err.message });
-  }
-});
-
-// GET /api/admin/backup-download (Download raw listings_backup.json from server)
-app.get('/api/admin/backup-download', requireAdmin, (req, res) => {
-  try {
-    if (!fs.existsSync(listingsBackupFilePath)) {
-      if (fs.existsSync(listingsFilePath)) {
-        fs.copyFileSync(listingsFilePath, listingsBackupFilePath);
-      } else {
-        return res.status(404).json({ success: false, message: 'Backup file not found' });
-      }
-    }
+    const listings = await getAllListings();
     const today = new Date().toISOString().split('T')[0];
-    res.download(listingsBackupFilePath, `unistay_listings_backup_${today}.json`);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="offcampus_listings_export_${today}.json"`);
+    res.send(JSON.stringify(listings, null, 2));
   } catch (err) {
-    res.status(500).json({ success: false, message: 'Error downloading backup', error: err.message });
+    res.status(500).json({ success: false, message: 'Error exporting listings from Neon Postgres', error: err.message });
   }
 });
 
-// POST /api/admin/sync-github (Trigger manual GitHub backup commit & push)
-app.post('/api/admin/sync-github', requireAdmin, async (req, res) => {
-  try {
-    const result = await syncToGitHubBackup('admin-requested');
-    const backupListings = readJsonFile(listingsBackupFilePath, []);
-    res.json({
-      success: true,
-      result,
-      backupFile: 'server/data/listings_backup.json',
-      totalListings: backupListings.length,
-      message: result.message || 'GitHub backup synchronization completed'
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'GitHub backup sync failed', error: err.message });
-  }
+// Disabled legacy JSON / Cloudinary raw DB / GitHub sync endpoints
+app.post('/api/admin/reconnect-cloudinary', requireAdmin, (req, res) => {
+  res.status(410).json({
+    success: false,
+    code: 'LEGACY_SYNC_DISABLED',
+    message: 'Cloudinary auto-listing reconciliation is disabled. Neon Postgres is the source of truth and Cloudinary is used strictly for media uploads.'
+  });
 });
 
-// POST /api/admin/backup-restore (Restore listings from an uploaded backup JSON array)
-app.post('/api/admin/backup-restore', requireAdmin, async (req, res) => {
-  try {
-    const importedListings = Array.isArray(req.body.listings) ? req.body.listings : (Array.isArray(req.body) ? req.body : null);
-    if (!importedListings || !importedListings.length) {
-      return res.status(400).json({ success: false, message: 'Invalid listings backup data format' });
-    }
-
-    // Write to both listings.json and listings_backup.json and sync to Cloudinary
-    writeJsonFile(listingsFilePath, importedListings);
-    fs.writeFileSync(listingsBackupFilePath, JSON.stringify(importedListings, null, 2), 'utf8');
-    syncToGitHubBackup('admin-restored');
-
-    res.json({
-      success: true,
-      totalRestored: importedListings.length,
-      message: `Successfully restored ${importedListings.length} listings to database and synchronized to Cloudinary and GitHub.`
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'Backup restoration failed', error: err.message });
-  }
+app.post('/api/admin/sync-github', requireAdmin, (req, res) => {
+  res.status(410).json({
+    success: false,
+    code: 'LEGACY_SYNC_DISABLED',
+    message: 'Runtime GitHub JSON backup sync is disabled. Data is persisted directly in Neon Postgres.'
+  });
 });
 
-// Health check
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+app.post('/api/admin/backup-restore', requireAdmin, (req, res) => {
+  res.status(410).json({
+    success: false,
+    code: 'LEGACY_SYNC_DISABLED',
+    message: 'JSON file backup restoration is disabled. Manage data and snapshots directly in Neon Postgres.'
+  });
 });
 
-// Serve static frontend build in production (with proper PWA manifest & service worker headers)
+// Serve static frontend build in production (strict single live version: no stale cached HTML/SW/manifest)
 const distDir = path.join(__dirname, '..', 'dist');
 if (fs.existsSync(distDir)) {
+  const noCacheHeaders = (res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  };
+
   app.use(
     express.static(distDir, {
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('sw.js')) {
-          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          noCacheHeaders(res);
           res.setHeader('Service-Worker-Allowed', '/');
         } else if (filePath.endsWith('.webmanifest')) {
           res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-          res.setHeader('Cache-Control', 'no-cache');
+          noCacheHeaders(res);
+        } else if (filePath.endsWith('index.html')) {
+          noCacheHeaders(res);
+        } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         }
       }
     })
   );
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/uploads')) {
+    if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path === '/healthz') {
       return next();
     }
+    noCacheHeaders(res);
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }
 
-app.listen(PORT, async () => {
-  console.log(`Housing Agent Server running on http://localhost:${PORT}`);
-  // Initialize and synchronize database from Cloudinary storage on boot
-  await initDatabaseFromCloud();
-  await reconcileCloudinaryMedia();
+app.listen(PORT, () => {
+  console.log(`Off-Campus Housing Server running on http://localhost:${PORT} (Neon Postgres backend)`);
 });

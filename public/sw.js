@@ -1,97 +1,48 @@
-const CACHE_VERSION = 'offcampus-pwa-v2';
-const STATIC_CACHE = `${CACHE_VERSION}-static`;
-const APP_SHELL_ASSETS = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/off-campus-logo.png',
-  '/favicon-64.png',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/icon-maskable-192.png',
-  '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon-180.png'
-];
+// Single-Version Self-Cleaning Service Worker (No App Caching / No Stale Fallbacks)
+// Ensures every browser and installed PWA always runs the ONE latest live version
+// directly from the server and immediately purges any cached API or legacy copies.
 
-// Install: precache core app shell for fast startup & installability
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(STATIC_CACHE).then((cache) => cache.addAll(APP_SHELL_ASSETS)).catch(() => {})
-  );
+self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
-// Activate: remove outdated caches immediately
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== STATIC_CACHE)
-          .map((key) => caches.delete(key))
-      )
-    )
+    caches.keys().then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
   );
   self.clients.claim();
 });
 
-// Fetch: network-first for navigation, bypass API/auth/video range streams, SWR for static assets
-self.addEventListener('fetch', (event) => {
-  const { request } = event;
-
-  // Only handle GET requests
-  if (request.method !== 'GET') return;
-
-  // Never intercept range requests (critical for smooth HTML5 video streaming)
-  if (request.headers.get('range')) return;
-
-  const url = new URL(request.url);
-
-  // Only cache same-origin requests (leave Cloudinary videos/images & map tiles direct)
-  if (url.origin !== self.location.origin) return;
-
-  // Never cache API calls or uploads so live room availability & auth remain real-time
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/')) {
-    return;
-  }
-
-  // Navigation requests (HTML): serve cached app shell immediately so PWA launches straight
-  // into the modernized animated launch screen without lingering on the static OS splash,
-  // while silently refreshing the cached HTML in the background.
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      caches.open(STATIC_CACHE).then((cache) =>
-        cache.match('/index.html').then((cached) => {
-          const networkFetch = fetch(request)
-            .then((response) => {
-              if (response && response.ok) {
-                cache.put('/index.html', response.clone()).catch(() => {});
-              }
-              return response;
-            })
-            .catch(() => cached);
-
-          return cached || networkFetch;
-        })
+// Explicitly purge any cached /api/listings responses when notified by the app after a delete
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'INVALIDATE_LISTINGS_CACHE') {
+    event.waitUntil(
+      caches.keys().then((keys) =>
+        Promise.all(
+          keys.map((key) =>
+            caches.open(key).then((cache) =>
+              cache.keys().then((reqs) =>
+                Promise.all(
+                  reqs
+                    .filter((req) => req.url.includes('/api/listings'))
+                    .map((req) => cache.delete(req))
+                )
+              )
+            )
+          )
+        )
       )
     );
+  }
+});
+
+// Pure network pass-through: never serve cached /api/* responses or stale fallbacks
+self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.pathname.startsWith('/api/') || url.pathname === '/healthz') {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }));
     return;
   }
-
-  // Same-origin static assets (JS, CSS, icons, manifest): stale-while-revalidate
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
-    })
-  );
+  event.respondWith(fetch(event.request));
 });

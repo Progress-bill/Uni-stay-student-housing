@@ -1,18 +1,33 @@
-node_modules
-dist
-dist-ssr
+# Dependencies & Build Output
+node_modules/
+dist/
+dist-ssr/
 *.local
-.vscode
-.idea
-.DS_Store
+*.log
+npm-debug.log*
 
-# Environment variables
+# Editor & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Environment Variables & Neon Local CLI Metadata
 .env
 .env*.local
+.neon
 
-# Scratch directory
+# Local Scratch Scripts & Deprecated JSON Data Folder
 scratch/
+server/data/
 
-# Uploads directory note: keeping directories tracked with gitkeep
-public/uploads/videos/*.tmp
-public/uploads/images/*.tmp
+# Ephemeral Local Uploads (Production media is stored in Cloudinary; keep .gitkeep only)
+public/uploads/images/*
+!public/uploads/images/.gitkeep
+public/uploads/videos/*
+!public/uploads/videos/.gitkeep
+
+# Private Pitch Decks & Root Binary Docs (kept locally, excluded from GitHub)
+Off-Campus_IDEA_X_Investor_Pitch.pptx
+Off-Campus_Database_Cloudinary_GitHub_Architecture.pdf
+*.pptx

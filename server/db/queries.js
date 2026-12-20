@@ -1,0 +1,254 @@
+import { pool } from './pool.js';
+
+export const cleanPhone = (str) => {
+  if (!str) return '';
+  return String(str).replace(/[^\d]/g, '');
+};
+
+export const isPhoneMatch = (p1, p2) => {
+  const d1 = cleanPhone(p1);
+  const d2 = cleanPhone(p2);
+  if (!d1 || !d2) return false;
+  if (d1 === d2) return true;
+  if (d1.length >= 10 && d2.length >= 10) {
+    return d1.slice(-10) === d2.slice(-10);
+  }
+  return false;
+};
+
+export const sanitizeUser = (user) => {
+  if (!user) return null;
+  const { password: _pw, sessionToken: _tok, ...safeUser } = user;
+  return safeUser;
+};
+
+export const mapUserRow = (row) => {
+  if (!row) return null;
+  const version = Number(row.session_version ?? 0) || 0;
+  return {
+    id: row.id,
+    name: row.name,
+    phone: row.phone,
+    password: row.password,
+    role: row.role,
+    area: row.area || '',
+    status: row.status || 'active',
+    suspendedUntil: row.suspended_until ? new Date(row.suspended_until).toISOString() : undefined,
+    suspensionReason: row.suspension_reason || undefined,
+    suspendedAt: row.suspended_at ? new Date(row.suspended_at).toISOString() : undefined,
+    removedAt: row.removed_at ? new Date(row.removed_at).toISOString() : undefined,
+    sessionVersion: version,
+    tokenVersion: version,
+    sessionToken: row.session_token || undefined,
+    sessionExpiresAt: row.session_expires_at != null ? Number(row.session_expires_at) : undefined,
+    lastLoginAt: row.last_login_at ? new Date(row.last_login_at).toISOString() : undefined,
+    credentialsUpdatedAt: row.credentials_updated_at ? new Date(row.credentials_updated_at).toISOString() : undefined,
+    previousPhones: Array.isArray(row.previous_phones) ? row.previous_phones : [],
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined
+  };
+};
+
+export const mapApplicationRow = (row) => {
+  if (!row) return null;
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    phone: row.phone,
+    area: row.area || 'City Student Hub',
+    experience: row.experience || '',
+    password: row.password,
+    status: row.status || 'pending',
+    reviewedAt: row.reviewed_at ? new Date(row.reviewed_at).toISOString() : undefined,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined
+  };
+};
+
+export const mapDeleteRequestRow = (row) => {
+  if (!row) return null;
+  return {
+    id: row.id,
+    listingId: row.listing_id,
+    listingTitle: row.listing_title || '',
+    listingRent: row.listing_rent != null ? Number(row.listing_rent) : null,
+    listingAddress: row.listing_address || '',
+    listingImage: row.listing_image || '',
+    agentId: row.agent_id || undefined,
+    agentName: row.agent_name || '',
+    agentPhone: row.agent_phone || '',
+    reason: row.reason,
+    status: row.status || 'pending',
+    reviewedAt: row.reviewed_at ? new Date(row.reviewed_at).toISOString() : undefined,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined
+  };
+};
+
+export const mapCredentialAlertRow = (row) => {
+  if (!row) return null;
+  return {
+    id: row.id,
+    agentId: row.agent_id || undefined,
+    agentName: row.agent_name || 'House Agent',
+    previousPhone: row.previous_phone || '',
+    newPhone: row.new_phone || '',
+    changedPhone: Boolean(row.changed_phone),
+    changedPassword: Boolean(row.changed_password),
+    flaggedForOldAccountDeletion: Boolean(row.flagged_for_old_account_deletion),
+    status: row.status || 'pending',
+    removedRecordsCount: Number(row.removed_records_count || 0),
+    resolvedAt: row.resolved_at ? new Date(row.resolved_at).toISOString() : undefined,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined
+  };
+};
+
+export const assembleListings = (listingRows, mediaRows) => {
+  const mediaByListing = new Map();
+  for (const m of mediaRows) {
+    if (!mediaByListing.has(m.listing_id)) {
+      mediaByListing.set(m.listing_id, []);
+    }
+    mediaByListing.get(m.listing_id).push(m);
+  }
+
+  return listingRows.map((row) => {
+    const mediaList = mediaByListing.get(row.id) || [];
+    const sleeping = mediaList.find(m => m.media_kind === 'video' && m.section === 'sleeping');
+    const kitchen = mediaList.find(m => m.media_kind === 'video' && m.section === 'kitchen');
+    const washing = mediaList.find(m => m.media_kind === 'video' && m.section === 'washing');
+    const sectionOrder = { cover: 0, sleeping: 1, kitchen: 2, washing: 3 };
+    const images = mediaList
+      .filter(m => m.media_kind === 'image')
+      .sort((a, b) => (sectionOrder[a.section] ?? 99) - (sectionOrder[b.section] ?? 99))
+      .map(m => m.url);
+
+    const videoTree = {
+      root: { id: 'sleeping_room', title: 'Sleeping Room', role: 'root', url: sleeping?.url || '' },
+      left: { id: 'kitchen', title: 'Kitchen', role: 'left', url: kitchen?.url || '' },
+      right: { id: 'washing_room', title: 'Washing Room', role: 'right', url: washing?.url || '' }
+    };
+
+    const primaryVideoUrl = videoTree.root.url || videoTree.left.url || videoTree.right.url || '';
+
+    return {
+      id: row.id,
+      title: row.title,
+      description: row.description || '',
+      rentAmount: Number(row.rent_amount),
+      electricityPerUnit: Number(row.electricity_per_unit ?? 8),
+      priceGroup: row.price_group || 'standard',
+      status: row.status || 'available',
+      isBooked: Boolean(row.is_booked),
+      landlordAtPG: Boolean(row.landlord_at_pg),
+      landlordName: row.landlord_name || '',
+      landlordPhone: row.landlord_phone || '',
+      electricityBackup: Boolean(row.electricity_backup),
+      acRoom: Boolean(row.ac_room),
+      waterGeyser: Boolean(row.water_geyser),
+      latitude: Number(row.latitude),
+      longitude: Number(row.longitude),
+      address: row.address || '',
+      videoUrl: primaryVideoUrl,
+      videoTree,
+      images,
+      media: mediaList.map(m => ({
+        id: Number(m.id),
+        mediaKind: m.media_kind,
+        section: m.section,
+        url: m.url,
+        publicId: m.public_id || null
+      })),
+      customCategories: Array.isArray(row.custom_categories) ? row.custom_categories : [],
+      agentId: row.agent_id || undefined,
+      agentName: row.agent_name || '',
+      agentPhone: row.agent_phone || '',
+      statusUpdatedAt: row.status_updated_at ? new Date(row.status_updated_at).toISOString() : undefined,
+      updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : undefined,
+      createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined
+    };
+  });
+};
+
+const USER_COLUMNS = `
+  id, name, phone, password, role, area, status,
+  suspended_until, suspension_reason, suspended_at, removed_at,
+  session_version, session_token, session_expires_at,
+  last_login_at, credentials_updated_at, previous_phones, created_at
+`;
+
+const LISTING_COLUMNS = `
+  id, title, description, rent_amount, electricity_per_unit, price_group,
+  status, is_booked, landlord_at_pg, landlord_name, landlord_phone,
+  electricity_backup, ac_room, water_geyser, latitude, longitude, address,
+  custom_categories, agent_id, agent_name, agent_phone,
+  status_updated_at, updated_at, created_at
+`;
+
+const MEDIA_COLUMNS = `
+  id, listing_id, media_kind, section, url, public_id, created_at
+`;
+
+export const getAllUsers = async () => {
+  const { rows } = await pool.query(`SELECT ${USER_COLUMNS} FROM users ORDER BY created_at ASC`);
+  return rows.map(mapUserRow);
+};
+
+export const findUserById = async (id) => {
+  const { rows } = await pool.query(`SELECT ${USER_COLUMNS} FROM users WHERE id = $1 LIMIT 1`, [id]);
+  return mapUserRow(rows[0]);
+};
+
+export const findUserByToken = async (token) => {
+  const { rows } = await pool.query(
+    `SELECT ${USER_COLUMNS} FROM users WHERE session_token = $1 LIMIT 1`,
+    [token]
+  );
+  return mapUserRow(rows[0]);
+};
+
+export const findUserByTokenOrId = async (token, tokenUserId) => {
+  const byToken = await findUserByToken(token);
+  if (byToken) return byToken;
+  if (tokenUserId) {
+    return findUserById(tokenUserId);
+  }
+  return null;
+};
+
+export const findUserByPhone = async (phone) => {
+  const users = await getAllUsers();
+  return users.find(u => isPhoneMatch(u.phone, phone)) || null;
+};
+
+export const reactivateUserSuspension = async (userId) => {
+  await pool.query(
+    `UPDATE users
+     SET status = 'active', suspended_until = NULL, suspension_reason = NULL, suspended_at = NULL
+     WHERE id = $1`,
+    [userId]
+  );
+};
+
+export const getAllListings = async () => {
+  const listingsRes = await pool.query(`SELECT ${LISTING_COLUMNS} FROM listings ORDER BY created_at DESC`);
+  if (listingsRes.rows.length === 0) {
+    return [];
+  }
+  const mediaRes = await pool.query(`SELECT ${MEDIA_COLUMNS} FROM listing_media ORDER BY id ASC`);
+  return assembleListings(listingsRes.rows, mediaRes.rows);
+};
+
+export const getListingById = async (id) => {
+  const listingRes = await pool.query(`SELECT ${LISTING_COLUMNS} FROM listings WHERE id = $1 LIMIT 1`, [id]);
+  if (!listingRes.rows[0]) return null;
+  const mediaRes = await pool.query(`SELECT ${MEDIA_COLUMNS} FROM listing_media WHERE listing_id = $1 ORDER BY id ASC`, [id]);
+  return assembleListings(listingRes.rows, mediaRes.rows)[0];
+};
+
+export const getListingMediaRows = async (listingId) => {
+  const { rows } = await pool.query(
+    `SELECT id, media_kind, section, url, public_id
+     FROM listing_media
+     WHERE listing_id = $1`,
+    [listingId]
+  );
+  return rows;
+};
