@@ -302,26 +302,8 @@ export default function AdminPanelModal({
     }
   };
 
-  // Cloudinary Storage Usage state (default to active verified account zz1bajze)
-  const [cloudinaryUsage, setCloudinaryUsage] = useState({
-    cloudName: 'zz1bajze',
-    plan: 'Free',
-    lastUpdated: 'Live Connected',
-    credits: {
-      usage: 0.17,
-      limit: 25,
-      usedPercent: 0.68
-    },
-    storage: {
-      bytes: 177784409
-    },
-    bandwidth: {
-      bytes: 113275
-    },
-    resources: 65,
-    rateLimitRemaining: 496,
-    rateLimitAllowed: 500
-  });
+  // Live Cloudinary Storage Usage state (populated dynamically from /api/admin/cloudinary/usage)
+  const [cloudinaryUsage, setCloudinaryUsage] = useState(null);
   const [loadingUsage, setLoadingUsage] = useState(false);
   const [usageError, setUsageError] = useState('');
 
@@ -333,11 +315,7 @@ export default function AdminPanelModal({
       const res = await fetch('/api/admin/cloudinary/usage', { cache: 'no-store' });
       const data = await res.json();
       if (data.success && data.data) {
-        const payload = data.data;
-        if (!payload.cloudName || payload.cloudName === 'v1iyctik') {
-          payload.cloudName = 'zz1bajze';
-        }
-        setCloudinaryUsage(payload);
+        setCloudinaryUsage(data.data);
       } else if (data.message) {
         setUsageError(data.message);
       }
@@ -1589,7 +1567,7 @@ export default function AdminPanelModal({
                       </span>
                     </div>
                     <p className="text-[11px] sm:text-xs text-sky-200 mt-0.5 break-words">
-                      Cloud: <span className="font-mono font-bold text-white">{(cloudinaryUsage?.cloudName && cloudinaryUsage.cloudName !== 'v1iyctik') ? cloudinaryUsage.cloudName : 'zz1bajze'}</span> • Plan: <span className="font-bold text-amber-300">{cloudinaryUsage?.plan || 'Free'} (25 Credits / 25 GB)</span>
+                      Cloud: <span className="font-mono font-bold text-white">{cloudinaryUsage?.cloudName || 'Connecting...'}</span> • Plan: <span className="font-bold text-amber-300">{cloudinaryUsage?.plan || 'Free'} ({cloudinaryUsage?.credits?.limit ?? 25} Credits)</span>
                     </p>
                   </div>
                 </div>
