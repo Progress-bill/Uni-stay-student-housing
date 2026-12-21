@@ -142,6 +142,6 @@ npm run dev
 
 ## Live Deployment
 
-This repository includes a ready-to-use [`render.yaml`](render.yaml) Blueprint for **Render** (`buildCommand: npm ci && npm run build`, `startCommand: npm start`, `healthCheckPath: /healthz`).
+This repository includes a ready-to-use [`render.yaml`](render.yaml) Blueprint for **Render** (`buildCommand: npm ci --include=dev && npm run build`, `startCommand: NODE_ENV=production npm start`, `healthCheckPath: /healthz`).
 
 Follow the complete step-by-step guide in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) to connect GitHub, Neon Postgres, Cloudinary, and Render.

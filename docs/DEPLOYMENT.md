@@ -68,8 +68,8 @@ You can deploy using the included **`render.yaml` Blueprint** (recommended) or b
 4. Render automatically detects `render.yaml`:
    - **Service Name**: `off-campus-portal`
    - **Runtime**: Node
-   - **Build Command**: `npm ci && npm run build`
-   - **Start Command**: `npm start`
+   - **Build Command**: `npm ci --include=dev && npm run build`
+   - **Start Command**: `NODE_ENV=production npm start`
    - **Health Check Path**: `/healthz`
 5. Fill in the required environment variables when prompted (`sync: false` keys):
    - `DATABASE_URL` *(Neon pooled URL)*
@@ -83,11 +83,10 @@ You can deploy using the included **`render.yaml` Blueprint** (recommended) or b
 1. In Render Dashboard, click **New +** → **Web Service** and connect your GitHub repository.
 2. Configure settings:
    - **Branch**: `main`
-   - **Build Command**: `npm ci && npm run build`
-   - **Start Command**: `npm start`
+   - **Build Command**: `npm ci --include=dev && npm run build`
+   - **Start Command**: `NODE_ENV=production npm start`
    - **Health Check Path**: `/healthz`
 3. Under **Environment**, add:
-   - `NODE_ENV=production`
    - `DATABASE_URL`
    - `DATABASE_URL_UNPOOLED`
    - `CLOUDINARY_CLOUD_NAME`
