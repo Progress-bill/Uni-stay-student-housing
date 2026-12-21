@@ -1,14 +1,16 @@
+version: "1"
 services:
   - type: web
     name: off-campus-portal
     runtime: node
+    repo: https://github.com/Progress-bill/Uni-stay-student-housing
+    branch: main
     plan: free
     region: singapore
-    branch: main
-    autoDeploy: true
     buildCommand: npm ci --include=dev && npm run build
     startCommand: NODE_ENV=production npm start
     healthCheckPath: /healthz
+    autoDeployTrigger: commit
     envVars:
       - key: DATABASE_URL
         sync: false
