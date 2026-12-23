@@ -10,16 +10,11 @@ import {
   ChevronRight,
   Play,
   MapPin,
-  FileCheck2,
-  Ban,
-  Smartphone,
-  Download,
   CheckCircle2,
   Compass,
   Building2,
   Clock
 } from 'lucide-react';
-import { usePwaInstall } from '../hooks/usePwaInstall';
 import HomeVideoBackground from './HomeVideoBackground';
 
 const HOW_IT_WORKS_STEPS = [
@@ -43,46 +38,6 @@ const HOW_IT_WORKS_STEPS = [
   }
 ];
 
-const EXPERIENCE_CARDS = [
-  {
-    id: 'video-verified',
-    title: '100% Video Verified',
-    description: 'Every room features a 3-part walkthrough of the Sleeping Room, Kitchen, and Washing Room.',
-    icon: Video
-  },
-  {
-    id: 'c-form',
-    title: 'C-Form Provided (International Friendly)',
-    description: 'Verified properties supporting C-Form registration for international university students.',
-    icon: FileCheck2
-  },
-  {
-    id: 'electricity',
-    title: 'Exact Electricity Rates',
-    description: 'See exact monthly rent and per-unit electricity rates (₹/unit) upfront with zero surprises.',
-    icon: Zap
-  },
-  {
-    id: 'no-brokerage',
-    title: 'No Hidden Brokerage',
-    description: 'Skip spammy listings and mystery charges. What you see on the card is what you pay.',
-    icon: Ban
-  },
-  {
-    id: 'whatsapp',
-    title: 'Direct Agent WhatsApp',
-    description: 'Message verified campus agents directly on WhatsApp to visit or reserve immediately.',
-    icon: MessageCircle
-  },
-  {
-    id: 'pwa-app',
-    title: 'Fast PWA App Experience',
-    description: 'Install Off-Campus directly to your home screen for instant, full-screen room browsing.',
-    icon: Smartphone,
-    isInstallCard: true
-  }
-];
-
 const CARD_SHADOW_STYLE = { boxShadow: 'var(--oc-card-shadow)' };
 
 function HomePage({
@@ -90,6 +45,7 @@ function HomePage({
   recentRooms = [],
   loading = false,
   onNavigateRooms,
+  onNavigateAbout,
   onOpenBecomeAgent,
   onOpenAuthModal,
   onOpenAddModal,
@@ -98,9 +54,7 @@ function HomePage({
 }) {
   const [heroQuery, setHeroQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [installFeedback, setInstallFeedback] = useState('');
   const carouselRef = useRef(null);
-  const { isInstalled, isIos, triggerInstall } = usePwaInstall();
 
   const handleHeroSearch = (e) => {
     e.preventDefault();
@@ -112,19 +66,6 @@ function HomePage({
     if (!el) return;
     const step = Math.max(280, Math.round(el.clientWidth * 0.75));
     el.scrollBy({ left: direction * step, behavior: 'smooth' });
-  };
-
-  const handleInstallButton = async () => {
-    const res = await triggerInstall();
-    if (res.outcome === 'accepted') {
-      setInstallFeedback('Off-Campus installed! Launch it from your home screen.');
-    } else if (res.outcome === 'already_installed') {
-      setInstallFeedback('Off-Campus is already installed on this device.');
-    } else if (res.outcome === 'ios_guide') {
-      setInstallFeedback('In Safari: tap Share → Add to Home Screen → Add.');
-    } else if (res.outcome === 'manual_guide') {
-      setInstallFeedback('Open browser menu (⋮) → Install Off-Campus / Add to Home Screen.');
-    }
   };
 
   // Reconcile recently visited rooms from localStorage against live listings when loaded
@@ -704,72 +645,6 @@ function HomePage({
           </div>
         </section>
 
-        {/* Why Students Choose Off-Campus (2x3 Grid + Install App Trigger) */}
-        <section aria-labelledby="why-offcampus-heading" className="space-y-6">
-          <div className="max-w-2xl">
-            <h2
-              id="why-offcampus-heading"
-              className="text-[24px] md:text-[28px] font-bold tracking-[-0.015em] text-[#1F2937] dark:text-[#F8FAFC]"
-            >
-              Why students choose Off-Campus
-            </h2>
-            <p className="mt-1.5 text-[14px] md:text-[16px] text-[#6B7280] dark:text-[#94A3B8]">
-              Built for university life — honest tours, upfront bills, and international C-Form support.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {EXPERIENCE_CARDS.map((card) => {
-              const Icon = card.icon;
-              return (
-                <div
-                  key={card.id}
-                  className="p-6 rounded-2xl bg-[#FFFFFF] dark:bg-[#141D2F] border border-[#EBEBEB] dark:border-[#1E293B] hover:border-[#D1D5DB] dark:hover:border-[#334155] transition-colors flex flex-col justify-between gap-4"
-                  style={CARD_SHADOW_STYLE}
-                >
-                  <div className="space-y-3">
-                    <div className="h-10 w-10 rounded-xl bg-[#ECFDF5] dark:bg-[#064E3B] border border-[#00B67A]/25 flex items-center justify-center text-[#00B67A] dark:text-[#34D399]">
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-[16px] font-bold text-[#1F2937] dark:text-[#F8FAFC]">
-                        {card.title}
-                      </h3>
-                      <p className="text-[14px] text-[#6B7280] dark:text-[#94A3B8] mt-1.5 leading-relaxed">
-                        {card.description}
-                      </p>
-                    </div>
-                  </div>
-
-                  {card.isInstallCard && (
-                    <div className="space-y-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={handleInstallButton}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#ED3A56] hover:bg-[#D62844] text-[#FFFFFF] text-[13px] font-bold transition-colors cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {isInstalled
-                            ? 'App Installed'
-                            : isIos
-                            ? 'Install App (iOS Guide)'
-                            : 'Install App'}
-                        </span>
-                      </button>
-                      {installFeedback && (
-                        <p className="text-[12px] font-medium text-[#00B67A] dark:text-[#34D399] leading-snug">
-                          {installFeedback}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
         {/* Final Call-to-Action Banner */}
         <section aria-labelledby="final-cta-heading">
           <div
@@ -826,6 +701,13 @@ function HomePage({
               className="hover:text-[#ED3A56] dark:hover:text-[#FB7185] transition-colors cursor-pointer"
             >
               Explore Rooms
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateAbout && onNavigateAbout()}
+              className="hover:text-[#ED3A56] dark:hover:text-[#FB7185] transition-colors cursor-pointer"
+            >
+              About Us
             </button>
             <button
               type="button"

@@ -100,6 +100,26 @@ export const mapCredentialAlertRow = (row) => {
   };
 };
 
+export const mapSupportTicketRow = (row) => {
+  if (!row) return null;
+  return {
+    id: row.id,
+    category: row.category || 'general',
+    senderName: row.sender_name || '',
+    contactPhone: row.contact_phone || '',
+    pgRoomName: row.pg_room_name || '',
+    landlordName: row.landlord_name || '',
+    landlordPhone: row.landlord_phone || '',
+    listingId: row.listing_id || null,
+    details: row.details || '',
+    status: row.status || 'open',
+    adminNotes: row.admin_notes || '',
+    resolvedAt: row.resolved_at ? new Date(row.resolved_at).toISOString() : undefined,
+    createdAt: row.created_at ? new Date(row.created_at).toISOString() : undefined,
+    updatedAt: row.updated_at ? new Date(row.updated_at).toISOString() : undefined
+  };
+};
+
 export const assembleListings = (listingRows, mediaRows) => {
   const mediaByListing = new Map();
   for (const m of mediaRows) {

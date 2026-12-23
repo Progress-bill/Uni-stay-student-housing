@@ -11,7 +11,9 @@ import {
   X,
   Sun,
   Moon,
-  Compass
+  Compass,
+  Info,
+  Headphones
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -21,14 +23,18 @@ function Navbar({
   onOpenBecomeAgent,
   onOpenAdminPanel,
   onOpenAgentDashboard,
+  onOpenContactSupport,
   pendingApplicationsCount = 0,
   searchQuery,
   setSearchQuery,
   isHomePage = false,
+  isAboutPage = false,
   isRoomsPage = false,
   onNavigateHome,
+  onNavigateAbout,
   onNavigateRooms
 }) {
+  const isCleanBrandHeader = isHomePage || isAboutPage;
   const { user, logout, isAdmin, isAgent, isAuthenticated } = useAuth();
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const mobileSearchInputRef = useRef(null);
@@ -53,10 +59,10 @@ function Navbar({
   };
 
   useEffect(() => {
-    if (isHomePage) {
+    if (isCleanBrandHeader) {
       setIsMobileSearchOpen(false);
     }
-  }, [isHomePage]);
+  }, [isCleanBrandHeader]);
 
   useEffect(() => {
     if (isMobileSearchOpen && mobileSearchInputRef.current) {
@@ -111,7 +117,7 @@ function Navbar({
           </button>
 
           {/* CENTER ZONE — Solid Pill Search Bar (Shown on /rooms; HomePage has Hero Search) */}
-          {!isHomePage && (
+          {!isCleanBrandHeader && (
             <div className="hidden md:flex flex-1 max-w-md mx-3 relative">
               <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-[#6B7280] dark:text-[#94A3B8]">
                 <Search className="h-4 w-4" />
@@ -139,7 +145,33 @@ function Navbar({
 
           {/* RIGHT SIDE — Route-Aware Controls */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Explore Rooms — Shown ONLY on non-homepage, non-rooms pages */}
+            {/* About Us — Shown on HomePage and Rooms Explorer */}
+            {!isAboutPage && (
+              <a
+                href="/about"
+                onClick={(e) => {
+                  if (onNavigateAbout) {
+                    e.preventDefault();
+                    onNavigateAbout();
+                  }
+                }}
+                title="About Off-Campus"
+                aria-label="About Us"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] text-xs lg:text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Info className="w-4 h-4 text-[#00B67A] dark:text-[#34D399] shrink-0" />
+                {isHomePage ? (
+                  <>
+                    <span className="sm:hidden">About</span>
+                    <span className="hidden sm:inline">About Us</span>
+                  </>
+                ) : (
+                  <span className="hidden lg:inline">About Us</span>
+                )}
+              </a>
+            )}
+
+            {/* Explore Rooms — Shown ONLY on non-homepage, non-rooms pages (e.g. /about) */}
             {!isHomePage && !isRoomsPage && (
               <a
                 href="/rooms"
@@ -158,8 +190,8 @@ function Navbar({
               </a>
             )}
 
-            {/* Mobile Search Toggle (non-homepage only) */}
-            {!isHomePage && (
+            {/* Mobile Search Toggle (/rooms only) */}
+            {!isCleanBrandHeader && (
               <button
                 type="button"
                 onClick={() => setIsMobileSearchOpen((prev) => !prev)}
@@ -179,8 +211,8 @@ function Navbar({
               </button>
             )}
 
-            {/* Authenticated Agent Dashboard (hidden on homepage) */}
-            {!isHomePage && isAuthenticated && isAgent && (
+            {/* Authenticated Agent Dashboard (/rooms only) */}
+            {!isCleanBrandHeader && isAuthenticated && isAgent && (
               <button
                 type="button"
                 onClick={onOpenAgentDashboard}
@@ -195,7 +227,22 @@ function Navbar({
               </button>
             )}
 
-            {/* Theme Toggle — Always visible on every route (sole right-side button on Homepage "/") */}
+            {/* Contact Support — Directly beside the Dark/Light Theme Toggle on Homepage & About */}
+            {isCleanBrandHeader && onOpenContactSupport && (
+              <button
+                type="button"
+                onClick={() => onOpenContactSupport('dispute')}
+                title="Contact Support & Dispute Desk"
+                aria-label="Contact Support"
+                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-full border border-[#00B67A]/35 dark:border-[#34D399]/35 bg-[#ECFDF5] dark:bg-[#064E3B]/70 hover:bg-[#D1FAE5] dark:hover:bg-[#065F46] text-[#047857] dark:text-[#34D399] text-xs lg:text-sm font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                <Headphones className="w-4 h-4 shrink-0" />
+                <span className="sm:hidden">Support</span>
+                <span className="hidden sm:inline">Contact Support</span>
+              </button>
+            )}
+
+            {/* Theme Toggle — Always visible on every route */}
             <button
               type="button"
               onClick={handleToggleTheme}
@@ -212,8 +259,8 @@ function Navbar({
               )}
             </button>
 
-            {/* Admin Dashboard OR Become an Agent (hidden on homepage) */}
-            {!isHomePage && (isAdmin ? (
+            {/* Admin Dashboard OR Become an Agent (/rooms only) */}
+            {!isCleanBrandHeader && (isAdmin ? (
               <button
                 type="button"
                 onClick={onOpenAdminPanel}
@@ -246,8 +293,8 @@ function Navbar({
               </button>
             ) : null)}
 
-            {/* Sign In / Sign Out (hidden on homepage) */}
-            {!isHomePage && (isAuthenticated ? (
+            {/* Sign In / Sign Out (/rooms only) */}
+            {!isCleanBrandHeader && (isAuthenticated ? (
               <button
                 type="button"
                 onClick={logout}
@@ -275,8 +322,8 @@ function Navbar({
               </button>
             ))}
 
-            {/* Add Room Tour Solid Primary Button (hidden on homepage) */}
-            {!isHomePage && (
+            {/* Add Room Tour Solid Primary Button (/rooms only) */}
+            {!isCleanBrandHeader && (
               <button
                 type="button"
                 onClick={handleAddRoomClick}
@@ -294,7 +341,7 @@ function Navbar({
         </div>
 
         {/* Collapsible Mobile Search Drawer (< md on /rooms only) */}
-        {!isHomePage && isMobileSearchOpen && (
+        {!isCleanBrandHeader && isMobileSearchOpen && (
           <div className="md:hidden pb-3 pt-1">
             <div className="relative w-full">
               <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none text-[#6B7280] dark:text-[#94A3B8]">

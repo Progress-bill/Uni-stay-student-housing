@@ -28,7 +28,12 @@ import {
   Edit3,
   KeyRound,
   Eye,
-  EyeOff
+  EyeOff,
+  Headphones,
+  HeartHandshake,
+  FileCheck2,
+  HelpCircle,
+  Save
 } from 'lucide-react';
 import EditRoomModal from './EditRoomModal';
 import CountryPhoneInput from './CountryPhoneInput';
@@ -186,6 +191,100 @@ export default function AdminPanelModal({
   const [credentialAlerts, setCredentialAlerts] = useState([]);
   const [alertActionLoading, setAlertActionLoading] = useState(null);
 
+  // Disputes, Parent Checkups & Support Tickets (Neon Postgres)
+  const [supportTickets, setSupportTickets] = useState([]);
+  const [flaggedLandlords, setFlaggedLandlords] = useState([]);
+  const [loadingSupport, setLoadingSupport] = useState(false);
+  const [supportCategoryFilter, setSupportCategoryFilter] = useState('all'); // 'all' | 'dispute' | 'parent' | 'frro' | 'general'
+  const [supportStatusFilter, setSupportStatusFilter] = useState('all'); // 'all' | 'open' | 'in_progress' | 'resolved' | 'dismissed'
+  const [supportSearch, setSupportSearch] = useState('');
+  const [supportNotesDraft, setSupportNotesDraft] = useState({});
+  const [supportActionLoading, setSupportActionLoading] = useState(null);
+
+  const fetchSupportTickets = async () => {
+    setLoadingSupport(true);
+    try {
+      const res = await fetch('/api/admin/support-tickets', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success) {
+        const list = Array.isArray(data.data) ? data.data : [];
+        setSupportTickets(list);
+        setFlaggedLandlords(Array.isArray(data.flaggedLandlords) ? data.flaggedLandlords : []);
+        setSupportNotesDraft((prev) => {
+          const next = { ...prev };
+          list.forEach((t) => {
+            if (next[t.id] === undefined) {
+              next[t.id] = t.adminNotes || '';
+            }
+          });
+          return next;
+        });
+      }
+    } catch (err) {
+      console.error('Error fetching support tickets:', err);
+    } finally {
+      setLoadingSupport(false);
+    }
+  };
+
+  const handleUpdateSupportTicket = async (ticketId, updates) => {
+    setSupportActionLoading(ticketId);
+    try {
+      const res = await fetch(`/api/admin/support-tickets/${ticketId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates)
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setSupportTickets((prev) =>
+          prev.map((t) => (t.id === ticketId ? data.data : t))
+        );
+        setSupportNotesDraft((prev) => ({ ...prev, [ticketId]: data.data.adminNotes || '' }));
+        if (onShowToast) {
+          onShowToast({
+            type: 'success',
+            title: 'Support Ticket Updated',
+            message: `Ticket ${ticketId} saved to Neon Postgres.`
+          });
+        }
+        fetchSupportTickets();
+      } else if (onShowToast) {
+        onShowToast({ type: 'error', title: 'Update Failed', message: data.message || 'Could not update ticket.' });
+      }
+    } catch (err) {
+      if (onShowToast) {
+        onShowToast({ type: 'error', title: 'Update Failed', message: 'Error reaching server.' });
+      }
+    } finally {
+      setSupportActionLoading(null);
+    }
+  };
+
+  const handleDeleteSupportTicket = async (ticketId) => {
+    setSupportActionLoading(ticketId);
+    try {
+      const res = await fetch(`/api/admin/support-tickets/${ticketId}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (data.success) {
+        setSupportTickets((prev) => prev.filter((t) => t.id !== ticketId));
+        if (onShowToast) {
+          onShowToast({
+            type: 'success',
+            title: 'Ticket Removed',
+            message: `Ticket ${ticketId} deleted from Neon Postgres.`
+          });
+        }
+        fetchSupportTickets();
+      }
+    } catch (err) {
+      console.error('Delete support ticket failed:', err);
+    } finally {
+      setSupportActionLoading(null);
+    }
+  };
+
   const fetchCredentialAlerts = async () => {
     try {
       const res = await fetch('/api/admin/credential-alerts');
@@ -334,6 +433,7 @@ export default function AdminPanelModal({
       fetchAgents();
       fetchCloudinaryUsage();
       fetchCredentialAlerts();
+      fetchSupportTickets();
       checkNeonHealth();
     }
   }, [isOpen, isAdmin]);
@@ -341,6 +441,9 @@ export default function AdminPanelModal({
   useEffect(() => {
     if (isOpen && isAdmin && activeTab === 'cloudinary') {
       checkNeonHealth();
+    }
+    if (isOpen && isAdmin && activeTab === 'support') {
+      fetchSupportTickets();
     }
   }, [isOpen, isAdmin, activeTab]);
 
@@ -632,8 +735,32 @@ export default function AdminPanelModal({
   const suspendedAgentsCount = agents.filter(a => a.status === 'suspended').length;
   const pendingDelReqCount = deleteRequests.filter(r => r.status === 'pending').length;
   const pendingCredentialAlerts = credentialAlerts.filter(al => al.status === 'pending');
+  const openSupportTicketsCount = supportTickets.filter(t => t.status === 'open' || t.status === 'in_progress').length;
+  const openDisputesCount = supportTickets.filter(t => t.category === 'dispute' && (t.status === 'open' || t.status === 'in_progress')).length;
   const availableCount = listings.filter(l => l.status === 'available' || !l.status).length;
   const occupiedCount = listings.filter(l => l.status === 'occupied').length;
+
+  const filteredSupportTickets = supportTickets.filter((ticket) => {
+    if (supportCategoryFilter !== 'all' && ticket.category !== supportCategoryFilter) return false;
+    if (supportStatusFilter !== 'all' && ticket.status !== supportStatusFilter) return false;
+    const q = supportSearch.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      ticket.id?.toLowerCase().includes(q) ||
+      ticket.senderName?.toLowerCase().includes(q) ||
+      ticket.contactPhone?.toLowerCase().includes(q) ||
+      ticket.pgRoomName?.toLowerCase().includes(q) ||
+      ticket.landlordName?.toLowerCase().includes(q) ||
+      ticket.details?.toLowerCase().includes(q)
+    );
+  });
+
+  const getSupportReplyWhatsAppUrl = (ticket) => {
+    if (!ticket?.contactPhone) return '#';
+    const digits = ticket.contactPhone.replace(/[^\d]/g, '');
+    const msg = `Hello ${ticket.senderName}, this is the Off-Campus Support & Dispute Desk following up on your ticket (${ticket.id})${ticket.pgRoomName ? ` regarding ${ticket.pgRoomName}` : ''}.`;
+    return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+  };
 
   const filteredAgents = agents.filter(agent => {
     const q = agentSearch.toLowerCase().trim();
@@ -695,8 +822,8 @@ export default function AdminPanelModal({
           </button>
         </div>
 
-        {/* Quick KPI Stat Strip (Responsive 2 -> 3 -> 5 col grid, clean light cards even in dark mode) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3 p-3 sm:p-4 bg-slate-50 border-b border-slate-200 text-xs min-w-0 max-w-full">
+        {/* Quick KPI Stat Strip (Responsive 2 -> 3 -> 6 col grid, with 1-click Disputes & Support quick access) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5 p-3 sm:p-4 bg-slate-50 border-b border-slate-200 text-xs min-w-0 max-w-full">
           <div className="p-2.5 sm:p-3 bg-white rounded-xl border border-slate-200 min-w-0">
             <span className="text-[11px] sm:text-xs text-slate-500 font-medium block leading-tight truncate">Pending Join Requests</span>
             <div className="text-base sm:text-lg font-black text-amber-600 flex items-center gap-1.5 mt-0.5">
@@ -718,13 +845,33 @@ export default function AdminPanelModal({
               <Trash2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> {pendingDelReqCount}
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('support')}
+            className={`p-2.5 sm:p-3 rounded-xl border text-left transition-all cursor-pointer min-w-0 ${
+              activeTab === 'support'
+                ? 'bg-emerald-50 border-emerald-400 ring-1 ring-emerald-400/40'
+                : openSupportTicketsCount > 0
+                ? 'bg-rose-50/70 border-rose-300 hover:border-rose-400'
+                : 'bg-white border-slate-200 hover:border-emerald-300'
+            }`}
+            title="Jump directly to Disputes, Checkups & Support Desk (Neon Postgres)"
+          >
+            <span className="text-[11px] sm:text-xs text-slate-600 font-semibold block leading-tight truncate">Disputes &amp; Support</span>
+            <div className={`text-base sm:text-lg font-black flex items-center gap-1.5 mt-0.5 ${openDisputesCount > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+              <Headphones className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" /> {openSupportTicketsCount}
+            </div>
+            <div className="text-[10px] text-slate-500 mt-0.5 truncate">
+              {openDisputesCount} dispute{openDisputesCount === 1 ? '' : 's'} • {supportTickets.length} total
+            </div>
+          </button>
           <div className="p-2.5 sm:p-3 bg-white rounded-xl border border-slate-200 min-w-0">
             <span className="text-[11px] sm:text-xs text-slate-500 font-medium block leading-tight truncate">Available Rooms</span>
             <div className="text-base sm:text-lg font-black text-emerald-600 flex items-center gap-1.5 mt-0.5">
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shrink-0" /> {availableCount}
             </div>
           </div>
-          <div className="col-span-2 sm:col-span-1 p-2.5 sm:p-3 bg-white rounded-xl border border-slate-200 min-w-0">
+          <div className="p-2.5 sm:p-3 bg-white rounded-xl border border-slate-200 min-w-0">
             <span className="text-[11px] sm:text-xs text-slate-500 font-medium block leading-tight truncate">Booked / Occupied</span>
             <div className="text-base sm:text-lg font-black text-slate-700 flex items-center gap-1.5 mt-0.5">
               <span className="h-2.5 w-2.5 rounded-full bg-slate-500 shrink-0" /> {occupiedCount}
@@ -811,6 +958,29 @@ export default function AdminPanelModal({
                     : 'bg-red-500 text-white animate-pulse'
                 }`}>
                   {pendingDelReqCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('support')}
+              className={`inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl border shrink-0 whitespace-nowrap transition-all cursor-pointer ${
+                activeTab === 'support'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                  : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <Headphones className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Disputes</span>
+              <span className="hidden sm:inline">Disputes &amp; Support</span>
+              {openSupportTicketsCount > 0 && (
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                  activeTab === 'support'
+                    ? 'bg-white/25 text-white'
+                    : 'bg-rose-600 text-white animate-pulse'
+                }`}>
+                  {openSupportTicketsCount}
                 </span>
               )}
             </button>
@@ -1834,6 +2004,292 @@ export default function AdminPanelModal({
                     </div>
                   </div>
                 </>
+              )}
+            </div>
+          )}
+
+          {/* TAB 5B: DISPUTES, CHECKUPS & SUPPORT DESK (NEON POSTGRES) */}
+          {activeTab === 'support' && (
+            <div className="space-y-4 min-w-0 max-w-full">
+              {/* Top Neon Postgres Banner & Live Summary */}
+              <div className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 text-white border border-emerald-500/30 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <div className="h-10 w-10 rounded-xl bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
+                    <Headphones className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-extrabold text-white leading-tight">
+                        Disputes, Checkups &amp; Support Desk
+                      </h3>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/35 whitespace-nowrap">
+                        Neon Postgres Live
+                      </span>
+                    </div>
+                    <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5">
+                      Review repeat-dispute landlords, parent safety check-ins, FRRO/Form C help, and monthly checkup requests.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchSupportTickets}
+                  disabled={loadingSupport}
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 shrink-0 self-start sm:self-auto"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingSupport ? 'animate-spin' : ''}`} />
+                  <span>Refresh DB</span>
+                </button>
+              </div>
+
+              {/* Repeat-Dispute Landlords Review Widget */}
+              {flaggedLandlords.length > 0 && (
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-rose-50/75 border border-rose-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-rose-950 font-extrabold text-xs sm:text-sm">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Landlords / PGs With Disputes ({flaggedLandlords.length})</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-rose-700">
+                      Click any landlord to filter their cases
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {flaggedLandlords.map((ll) => (
+                      <button
+                        key={ll.label}
+                        type="button"
+                        onClick={() => {
+                          setSupportCategoryFilter('dispute');
+                          setSupportSearch(ll.landlordName || ll.pgRoomName || ll.label);
+                        }}
+                        className="p-2.5 rounded-xl bg-white hover:bg-rose-50 border border-rose-200/90 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-slate-900 truncate">{ll.label}</p>
+                          <p className="text-[10px] text-slate-500 truncate mt-0.5">
+                            {ll.pgRoomName && ll.pgRoomName !== ll.label ? ll.pgRoomName : (ll.landlordPhone || `${ll.totalTickets} total tickets`)}
+                          </p>
+                        </div>
+                        <div className="flex flex-col items-end gap-0.5 shrink-0">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black whitespace-nowrap ${
+                            ll.disputeCount >= 2 ? 'bg-rose-600 text-white' : 'bg-rose-100 text-rose-800'
+                          }`}>
+                            {ll.disputeCount} {ll.disputeCount === 1 ? 'Dispute' : 'Disputes'}
+                          </span>
+                          {ll.activeCount > 0 && (
+                            <span className="text-[10px] font-bold text-amber-700">
+                              {ll.activeCount} open
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Category Filter Pills + Status Dropdown + Search */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: 'all', label: `All (${supportTickets.length})` },
+                    { id: 'dispute', label: `Disputes (${supportTickets.filter(t => t.category === 'dispute').length})` },
+                    { id: 'parent', label: `Parents / Checkups (${supportTickets.filter(t => t.category === 'parent').length})` },
+                    { id: 'frro', label: `FRRO / Form C (${supportTickets.filter(t => t.category === 'frro').length})` },
+                    { id: 'general', label: `General (${supportTickets.filter(t => t.category === 'general').length})` }
+                  ].map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSupportCategoryFilter(cat.id)}
+                      className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        supportCategoryFilter === cat.id
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[150px] sm:flex-none">
+                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={supportSearch}
+                      onChange={(e) => setSupportSearch(e.target.value)}
+                      placeholder="Search landlord, student, PG..."
+                      className="pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 outline-none focus:border-emerald-500 w-full sm:w-48"
+                    />
+                  </div>
+                  <select
+                    value={supportStatusFilter}
+                    onChange={(e) => setSupportStatusFilter(e.target.value)}
+                    className="py-1.5 px-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
+                  >
+                    <option value="all">All Status</option>
+                    <option value="open">Open</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="resolved">Resolved</option>
+                    <option value="dismissed">Dismissed</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Ticket List */}
+              {loadingSupport && supportTickets.length === 0 ? (
+                <div className="text-center py-12 text-slate-400 text-xs">
+                  <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-emerald-600" />
+                  Loading support &amp; dispute records from Neon Postgres...
+                </div>
+              ) : filteredSupportTickets.length === 0 ? (
+                <div className="text-center py-12 bg-slate-50 rounded-2xl border border-slate-200 text-xs text-slate-500 space-y-1">
+                  <Headphones className="w-6 h-6 text-slate-400 mx-auto mb-1" />
+                  <p className="font-bold text-slate-700">No support tickets match this filter</p>
+                  <p>New student disputes, parent check-ins, and FRRO requests submitted via Contact Support will appear here automatically.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {filteredSupportTickets.map((ticket) => {
+                    const isBusy = supportActionLoading === ticket.id;
+                    const categoryMeta =
+                      ticket.category === 'dispute'
+                        ? { label: 'Landlord / Deposit Dispute', cls: 'bg-rose-100 text-rose-800 border-rose-200', icon: ShieldAlert }
+                        : ticket.category === 'parent'
+                        ? { label: 'Parents Safety Net / Checkup', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200', icon: HeartHandshake }
+                        : ticket.category === 'frro'
+                        ? { label: 'FRRO & Form C', cls: 'bg-blue-100 text-blue-800 border-blue-200', icon: FileCheck2 }
+                        : { label: 'General Support', cls: 'bg-slate-100 text-slate-700 border-slate-200', icon: HelpCircle };
+                    const CatIcon = categoryMeta.icon;
+                    const noteDraft = supportNotesDraft[ticket.id] ?? ticket.adminNotes ?? '';
+                    const noteChanged = noteDraft !== (ticket.adminNotes || '');
+
+                    return (
+                      <div
+                        key={ticket.id}
+                        className={`p-4 rounded-2xl border transition-all space-y-3 ${
+                          ticket.status === 'open' && ticket.category === 'dispute'
+                            ? 'bg-rose-50/35 border-rose-200 shadow-xs'
+                            : ticket.status === 'open' || ticket.status === 'in_progress'
+                            ? 'bg-white border-slate-200 shadow-xs'
+                            : 'bg-slate-50/80 border-slate-200 opacity-80'
+                        }`}
+                      >
+                        <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+                          <div className="space-y-1.5 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${categoryMeta.cls}`}>
+                                <CatIcon className="w-3 h-3 shrink-0" />
+                                {categoryMeta.label}
+                              </span>
+                              <span className="font-mono text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">
+                                {ticket.id}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                {ticket.createdAt ? new Date(ticket.createdAt).toLocaleString() : ''}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                              <span className="font-extrabold text-slate-900">{ticket.senderName}</span>
+                              <span className="font-mono font-bold text-emerald-700 flex items-center gap-1">
+                                <Phone className="w-3 h-3 text-emerald-600" />
+                                {ticket.contactPhone}
+                              </span>
+                              {ticket.pgRoomName && (
+                                <span className="inline-flex items-center gap-1 text-slate-600 font-semibold">
+                                  <Building2 className="w-3 h-3 text-slate-400" />
+                                  {ticket.pgRoomName}
+                                </span>
+                              )}
+                              {ticket.landlordName && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 font-bold text-[11px]">
+                                  Landlord: {ticket.landlordName}
+                                  {ticket.landlordPhone ? ` (${ticket.landlordPhone})` : ''}
+                                </span>
+                              )}
+                            </div>
+
+                            {ticket.details && (
+                              <p className="text-xs text-slate-700 bg-white/90 p-2.5 rounded-xl border border-slate-200/80 leading-relaxed whitespace-pre-wrap">
+                                {ticket.details}
+                              </p>
+                            )}
+                          </div>
+
+                          {/* Right Actions: Status + WhatsApp Reply + Delete */}
+                          <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
+                            <a
+                              href={getSupportReplyWhatsAppUrl(ticket)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                              title="Reply to student/parent directly on WhatsApp"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                              <span>WhatsApp Reply</span>
+                            </a>
+
+                            <select
+                              value={ticket.status}
+                              disabled={isBusy}
+                              onChange={(e) => handleUpdateSupportTicket(ticket.id, { status: e.target.value })}
+                              className={`text-xs font-bold rounded-xl px-2.5 py-1.5 border outline-none cursor-pointer disabled:opacity-50 ${
+                                ticket.status === 'open'
+                                  ? 'bg-rose-50 border-rose-300 text-rose-800'
+                                  : ticket.status === 'in_progress'
+                                  ? 'bg-amber-50 border-amber-300 text-amber-800'
+                                  : ticket.status === 'resolved'
+                                  ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                  : 'bg-slate-100 border-slate-300 text-slate-600'
+                              }`}
+                            >
+                              <option value="open">🔴 Open</option>
+                              <option value="in_progress">🟡 In Progress</option>
+                              <option value="resolved">🟢 Resolved</option>
+                              <option value="dismissed">⚪ Dismissed</option>
+                            </select>
+
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeleteSupportTicket(ticket.id)}
+                              className="p-1.5 rounded-xl text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors cursor-pointer disabled:opacity-50"
+                              title="Delete support ticket permanently"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Inline Admin Notes (saved to Neon Postgres) */}
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-2 border-t border-slate-200/70">
+                          <input
+                            type="text"
+                            value={noteDraft}
+                            onChange={(e) =>
+                              setSupportNotesDraft((prev) => ({ ...prev, [ticket.id]: e.target.value }))
+                            }
+                            placeholder="Add internal admin resolution notes (e.g. landlord warned, deposit refunded, monthly checkup scheduled)..."
+                            className="flex-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 focus:border-emerald-500 outline-none text-xs text-slate-700 placeholder-slate-400"
+                          />
+                          <button
+                            type="button"
+                            disabled={isBusy || !noteChanged}
+                            onClick={() => handleUpdateSupportTicket(ticket.id, { adminNotes: noteDraft })}
+                            className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                          >
+                            <Save className="w-3.5 h-3.5 shrink-0" />
+                            <span>Save Note</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}

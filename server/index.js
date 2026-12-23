@@ -15,6 +15,7 @@ import {
   mapApplicationRow,
   mapDeleteRequestRow,
   mapCredentialAlertRow,
+  mapSupportTicketRow,
   getAllUsers,
   findUserById,
   findUserByToken,
@@ -2491,6 +2492,253 @@ app.patch('/api/delete-requests/:id', requireAdmin, async (req, res) => {
       });
     }
     res.status(500).json({ success: false, message: 'Error processing deletion request', error: err.message });
+  }
+});
+
+// ==========================================
+// 4B. DISPUTES, CHECKUP REQUESTS & SUPPORT TICKETS (NEON POSTGRES)
+// ==========================================
+
+const VALID_SUPPORT_CATEGORIES = new Set(['dispute', 'parent', 'frro', 'general']);
+const VALID_SUPPORT_STATUSES = new Set(['open', 'in_progress', 'resolved', 'dismissed']);
+
+// POST /api/support-tickets — Public endpoint to save a student/parent dispute, checkup, or support request in Neon Postgres
+app.post('/api/support-tickets', async (req, res) => {
+  try {
+    const {
+      category = 'general',
+      senderName,
+      contactPhone,
+      pgRoomName = '',
+      landlordName = '',
+      details = ''
+    } = req.body || {};
+
+    const cleanName = String(senderName || '').trim();
+    const cleanContact = String(contactPhone || '').trim();
+    const phoneDigits = cleanPhone(cleanContact);
+
+    if (!cleanName) {
+      return res.status(400).json({
+        success: false,
+        message: 'Your full name is required.'
+      });
+    }
+
+    if (!cleanContact || phoneDigits.length < 7) {
+      return res.status(400).json({
+        success: false,
+        message: 'A valid contact number is required so our support team can reach you.'
+      });
+    }
+
+    const safeCategory = VALID_SUPPORT_CATEGORIES.has(String(category).toLowerCase())
+      ? String(category).toLowerCase()
+      : 'general';
+    const cleanPgRoom = String(pgRoomName || '').trim().slice(0, 200);
+    let resolvedLandlordName = String(landlordName || '').trim().slice(0, 160);
+    let resolvedLandlordPhone = '';
+    let resolvedListingId = null;
+
+    // Auto-enrich landlord & listing link from Neon Postgres if PG / Room name matches an existing listing
+    if (cleanPgRoom) {
+      try {
+        const matchRes = await pool.query(
+          `SELECT id, landlord_name, landlord_phone
+           FROM listings
+           WHERE LOWER(title) = LOWER($1)
+              OR LOWER(title) LIKE LOWER($2)
+              OR LOWER(address) LIKE LOWER($2)
+           ORDER BY (LOWER(title) = LOWER($1)) DESC, created_at DESC
+           LIMIT 1`,
+          [cleanPgRoom, `%${cleanPgRoom}%`]
+        );
+        if (matchRes.rows[0]) {
+          resolvedListingId = matchRes.rows[0].id;
+          if (!resolvedLandlordName && matchRes.rows[0].landlord_name) {
+            resolvedLandlordName = matchRes.rows[0].landlord_name;
+          }
+          if (matchRes.rows[0].landlord_phone) {
+            resolvedLandlordPhone = matchRes.rows[0].landlord_phone;
+          }
+        }
+      } catch (matchErr) {
+        console.warn('[Support] Optional listing auto-match skipped:', matchErr.message);
+      }
+    }
+
+    const ticketId = `SUP-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const insertRes = await pool.query(
+      `INSERT INTO support_tickets (
+         id, category, sender_name, contact_phone, pg_room_name,
+         landlord_name, landlord_phone, listing_id, details, status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'open')
+       RETURNING id, category, sender_name, contact_phone, pg_room_name,
+                 landlord_name, landlord_phone, listing_id, details,
+                 status, admin_notes, resolved_at, created_at, updated_at`,
+      [
+        ticketId,
+        safeCategory,
+        cleanName.slice(0, 160),
+        cleanContact.slice(0, 40),
+        cleanPgRoom,
+        resolvedLandlordName,
+        resolvedLandlordPhone,
+        resolvedListingId,
+        String(details || '').trim().slice(0, 2000)
+      ]
+    );
+
+    res.status(201).json({
+      success: true,
+      message: 'Your request has been logged with the Off-Campus Support Desk.',
+      data: mapSupportTicketRow(insertRes.rows[0])
+    });
+  } catch (err) {
+    console.error('[Support] Error creating support ticket:', err);
+    res.status(500).json({
+      success: false,
+      message: 'Could not save support request to database. Please try again.'
+    });
+  }
+});
+
+// GET /api/admin/support-tickets — Admin overview of all disputes, parent checkups, FRRO & support requests + repeat-dispute landlord analytics
+app.get('/api/admin/support-tickets', requireAdmin, async (req, res) => {
+  try {
+    const [ticketsRes, landlordsRes] = await Promise.all([
+      pool.query(
+        `SELECT id, category, sender_name, contact_phone, pg_room_name,
+                landlord_name, landlord_phone, listing_id, details,
+                status, admin_notes, resolved_at, created_at, updated_at
+         FROM support_tickets
+         ORDER BY
+           CASE status
+             WHEN 'open' THEN 0
+             WHEN 'in_progress' THEN 1
+             WHEN 'resolved' THEN 2
+             ELSE 3
+           END ASC,
+           created_at DESC`
+      ),
+      pool.query(
+        `SELECT
+           MAX(COALESCE(NULLIF(TRIM(landlord_name), ''), NULLIF(TRIM(pg_room_name), ''), 'Unspecified Landlord / PG')) AS label,
+           MAX(NULLIF(TRIM(landlord_name), '')) AS landlord_name,
+           MAX(NULLIF(TRIM(landlord_phone), '')) AS landlord_phone,
+           MAX(NULLIF(TRIM(pg_room_name), '')) AS pg_room_name,
+           COUNT(*)::int AS total_tickets,
+           COUNT(*) FILTER (WHERE category = 'dispute')::int AS dispute_count,
+           COUNT(*) FILTER (WHERE status IN ('open', 'in_progress'))::int AS active_count,
+           MAX(created_at) AS latest_at
+         FROM support_tickets
+         WHERE NULLIF(TRIM(landlord_name), '') IS NOT NULL
+            OR NULLIF(TRIM(pg_room_name), '') IS NOT NULL
+         GROUP BY LOWER(COALESCE(NULLIF(TRIM(landlord_name), ''), NULLIF(TRIM(pg_room_name), ''), 'Unspecified Landlord / PG'))
+         HAVING COUNT(*) FILTER (WHERE category = 'dispute') > 0
+         ORDER BY dispute_count DESC, active_count DESC, latest_at DESC
+         LIMIT 12`
+      )
+    ]);
+
+    const tickets = ticketsRes.rows.map(mapSupportTicketRow);
+    const summary = {
+      total: tickets.length,
+      open: tickets.filter((t) => t.status === 'open').length,
+      inProgress: tickets.filter((t) => t.status === 'in_progress').length,
+      resolved: tickets.filter((t) => t.status === 'resolved').length,
+      disputes: tickets.filter((t) => t.category === 'dispute').length,
+      parentCheckups: tickets.filter((t) => t.category === 'parent').length,
+      frro: tickets.filter((t) => t.category === 'frro').length,
+      general: tickets.filter((t) => t.category === 'general').length
+    };
+
+    const flaggedLandlords = landlordsRes.rows.map((r) => ({
+      label: r.label,
+      landlordName: r.landlord_name || '',
+      landlordPhone: r.landlord_phone || '',
+      pgRoomName: r.pg_room_name || '',
+      totalTickets: Number(r.total_tickets || 0),
+      disputeCount: Number(r.dispute_count || 0),
+      activeCount: Number(r.active_count || 0),
+      latestAt: r.latest_at ? new Date(r.latest_at).toISOString() : undefined
+    }));
+
+    res.json({
+      success: true,
+      data: tickets,
+      summary,
+      flaggedLandlords
+    });
+  } catch (err) {
+    console.error('[Support] Error fetching admin support tickets:', err);
+    res.status(500).json({ success: false, message: 'Failed to load support tickets from Neon Postgres.' });
+  }
+});
+
+// PATCH /api/admin/support-tickets/:id — Update ticket status, admin review notes, or landlord tag
+app.patch('/api/admin/support-tickets/:id', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, adminNotes, landlordName } = req.body || {};
+
+    const existingRes = await pool.query(
+      `SELECT id, status, admin_notes, landlord_name, resolved_at FROM support_tickets WHERE id = $1 LIMIT 1`,
+      [id]
+    );
+    if (!existingRes.rows[0]) {
+      return res.status(404).json({ success: false, message: 'Support ticket not found.' });
+    }
+
+    const current = existingRes.rows[0];
+    const nextStatus = status !== undefined ? String(status).toLowerCase() : current.status;
+    if (!VALID_SUPPORT_STATUSES.has(nextStatus)) {
+      return res.status(400).json({ success: false, message: 'Invalid status value.' });
+    }
+
+    const nextNotes = adminNotes !== undefined ? String(adminNotes).trim().slice(0, 2000) : current.admin_notes;
+    const nextLandlord = landlordName !== undefined ? String(landlordName).trim().slice(0, 160) : current.landlord_name;
+    const nextResolvedAt = nextStatus === 'resolved'
+      ? (current.resolved_at || new Date().toISOString())
+      : (nextStatus === 'open' || nextStatus === 'in_progress' ? null : current.resolved_at);
+
+    const updateRes = await pool.query(
+      `UPDATE support_tickets
+       SET status = $2,
+           admin_notes = $3,
+           landlord_name = $4,
+           resolved_at = $5,
+           updated_at = NOW()
+       WHERE id = $1
+       RETURNING id, category, sender_name, contact_phone, pg_room_name,
+                 landlord_name, landlord_phone, listing_id, details,
+                 status, admin_notes, resolved_at, created_at, updated_at`,
+      [id, nextStatus, nextNotes, nextLandlord, nextResolvedAt]
+    );
+
+    res.json({
+      success: true,
+      message: 'Support ticket updated.',
+      data: mapSupportTicketRow(updateRes.rows[0])
+    });
+  } catch (err) {
+    console.error('[Support] Error updating ticket:', err);
+    res.status(500).json({ success: false, message: 'Failed to update support ticket.' });
+  }
+});
+
+// DELETE /api/admin/support-tickets/:id — Delete a ticket permanently from Neon Postgres
+app.delete('/api/admin/support-tickets/:id', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const delRes = await pool.query(`DELETE FROM support_tickets WHERE id = $1 RETURNING id`, [id]);
+    if (!delRes.rows[0]) {
+      return res.status(404).json({ success: false, message: 'Support ticket not found.' });
+    }
+    res.json({ success: true, message: 'Support ticket deleted permanently.' });
+  } catch (err) {
+    console.error('[Support] Error deleting ticket:', err);
+    res.status(500).json({ success: false, message: 'Failed to delete support ticket.' });
   }
 });
 

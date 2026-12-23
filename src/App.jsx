@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, lazy, Suspense } from 'react';
 import Navbar from './components/Navbar';
 import HomePage from './components/HomePage';
+import AboutPage from './components/AboutPage';
 import FilterBar from './components/FilterBar';
 import RoomCard from './components/RoomCard';
 import FloatingAgentWidget from './components/FloatingAgentWidget';
@@ -35,6 +36,7 @@ const AdminPanelModal = lazy(() => import('./components/AdminPanelModal'));
 const AgentDashboardModal = lazy(() => import('./components/AgentDashboardModal'));
 const DeleteRequestModal = lazy(() => import('./components/DeleteRequestModal'));
 const EditRoomModal = lazy(() => import('./components/EditRoomModal'));
+const ContactSupportModal = lazy(() => import('./components/ContactSupportModal'));
 
 export default function App() {
   const {
@@ -76,7 +78,11 @@ export default function App() {
     normalizedPath.startsWith('/rooms/') ||
     normalizedPath === '/explore' ||
     normalizedPath.startsWith('/explore/');
+  const isAboutPage =
+    normalizedPath === '/about' ||
+    normalizedPath.startsWith('/about/');
   const isHomePage = normalizedPath === '/';
+  const isPublicEditorialPage = isHomePage || isAboutPage;
 
   // Filters state (hydrated from URL query parameters when arriving on /rooms?q=...&price=... etc.)
   const [selectedBudget, setSelectedBudget] = useState('all');
@@ -156,6 +162,15 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
+  const navigateToAbout = useCallback(() => {
+    if (typeof window !== 'undefined' && window.location.pathname !== '/about') {
+      window.history.pushState({}, '', '/about');
+    }
+    setCurrentPath('/about');
+    setPendingRoomIdFromUrl(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const navigateToRooms = useCallback((options = {}) => {
     const {
       q = '',
@@ -206,6 +221,7 @@ export default function App() {
   // Local non-auth modals state (AuthModal & AdminPanelModal live in centralized AuthSessionContext)
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isBecomeAgentOpen, setIsBecomeAgentOpen] = useState(false);
+  const [contactSupportState, setContactSupportState] = useState({ open: false, topic: 'dispute' });
   const [roomToDeleteRequest, setRoomToDeleteRequest] = useState(null);
   const [roomPendingDelete, setRoomPendingDelete] = useState(null);
   const [isDeletingListing, setIsDeletingListing] = useState(false);
@@ -250,18 +266,20 @@ export default function App() {
     }
   };
 
-  // Fetch pending applications, deletion requests, and agent credential-change flags count if Admin
+  // Fetch pending applications, deletion requests, agent credential alerts, and open support/dispute tickets count if Admin
   const fetchPendingCount = async () => {
     try {
-      const [appsRes, delRes, alertsRes] = await Promise.all([
+      const [appsRes, delRes, alertsRes, supportRes] = await Promise.all([
         fetch('/api/agent-applications'),
         fetch('/api/delete-requests'),
-        fetch('/api/admin/credential-alerts')
+        fetch('/api/admin/credential-alerts'),
+        fetch('/api/admin/support-tickets')
       ]);
-      const [appsData, delData, alertsData] = await Promise.all([
+      const [appsData, delData, alertsData, supportData] = await Promise.all([
         appsRes.json(),
         delRes.json(),
-        alertsRes.ok ? alertsRes.json() : Promise.resolve({ success: false, data: [] })
+        alertsRes.ok ? alertsRes.json() : Promise.resolve({ success: false, data: [] }),
+        supportRes.ok ? supportRes.json() : Promise.resolve({ success: false, data: [] })
       ]);
       let total = 0;
       if (appsData.success && Array.isArray(appsData.data)) {
@@ -272,6 +290,9 @@ export default function App() {
       }
       if (alertsData.success && Array.isArray(alertsData.data)) {
         total += alertsData.data.filter(al => al.status === 'pending').length;
+      }
+      if (supportData.success && Array.isArray(supportData.data)) {
+        total += supportData.data.filter(t => t.status === 'open' || t.status === 'in_progress').length;
       }
       setPendingAppsCount(total);
     } catch {
@@ -705,6 +726,14 @@ export default function App() {
     setIsBecomeAgentOpen(true);
   }, []);
 
+  const handleOpenContactSupport = useCallback((topic = 'dispute') => {
+    setContactSupportState({ open: true, topic: typeof topic === 'string' ? topic : 'dispute' });
+  }, []);
+
+  const handleCloseContactSupport = useCallback(() => {
+    setContactSupportState((prev) => ({ ...prev, open: false }));
+  }, []);
+
   const handleCloseAddModal = useCallback(() => setIsAddModalOpen(false), []);
   const handleCloseVideoModal = useCallback(() => setActiveVideoRoom(null), []);
   const handleCloseBecomeAgent = useCallback(() => setIsBecomeAgentOpen(false), []);
@@ -717,7 +746,7 @@ export default function App() {
 
   return (
     <div className={`relative min-h-[100dvh] w-full flex flex-col selection:bg-[#ED3A56]/15 selection:text-[#1F2937] dark:selection:bg-[#ED3A56]/30 dark:selection:text-white ${
-      isHomePage ? 'pb-0 bg-[#FFFFFF] dark:bg-[#0B1120] text-[#1F2937] dark:text-[#F8FAFC]' : 'pb-[calc(6rem+env(safe-area-inset-bottom))] ' + (isAgent ? 'offcampus-agent-bg text-slate-900 dark:text-slate-100' : 'offcampus-ambient-bg text-slate-900 dark:text-slate-100')
+      isPublicEditorialPage ? 'pb-0 bg-[#FFFFFF] dark:bg-[#0B1120] text-[#1F2937] dark:text-[#F8FAFC]' : 'pb-[calc(6rem+env(safe-area-inset-bottom))] ' + (isAgent ? 'offcampus-agent-bg text-slate-900 dark:text-slate-100' : 'offcampus-ambient-bg text-slate-900 dark:text-slate-100')
     } transition-colors duration-200`}>
       
       {/* Top Navbar with Auth & Admin Controls */}
@@ -727,13 +756,16 @@ export default function App() {
         onOpenBecomeAgent={handleOpenBecomeAgent}
         onOpenAdminPanel={openAdminPanel}
         onOpenAgentDashboard={openAgentDashboard}
+        onOpenContactSupport={handleOpenContactSupport}
         pendingApplicationsCount={pendingAppsCount}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         totalListings={roleVisibleListings.length}
         isHomePage={isHomePage}
+        isAboutPage={isAboutPage}
         isRoomsPage={isRoomsPage}
         onNavigateHome={navigateToHome}
+        onNavigateAbout={navigateToAbout}
         onNavigateRooms={navigateToRooms}
       />
 
@@ -783,11 +815,22 @@ export default function App() {
           recentRooms={recentRooms}
           loading={loading}
           onNavigateRooms={navigateToRooms}
+          onNavigateAbout={navigateToAbout}
           onOpenBecomeAgent={handleOpenBecomeAgent}
           onOpenAuthModal={openAuthModal}
           onOpenAddModal={handleOpenAddModal}
           isAuthenticated={isAuthenticated}
           canViewAllRooms={canViewAllRooms}
+        />
+      ) : isAboutPage ? (
+        <AboutPage
+          onNavigateHome={navigateToHome}
+          onNavigateRooms={navigateToRooms}
+          onOpenContactSupport={handleOpenContactSupport}
+          onOpenBecomeAgent={handleOpenBecomeAgent}
+          onOpenAuthModal={openAuthModal}
+          onOpenAddModal={handleOpenAddModal}
+          isAuthenticated={isAuthenticated}
         />
       ) : (
         <>
@@ -1027,11 +1070,11 @@ export default function App() {
         viewMode={viewMode}
         setViewMode={setViewMode}
         onOpenAddModal={handleOpenAddModal}
-        isHomePage={isHomePage}
+        isHomePage={isPublicEditorialPage}
       />
 
       {/* Cross-Platform PWA Install Prompt (Android, iOS Safari, Desktop) */}
-      <InstallAppBanner isHomePage={isHomePage} />
+      <InstallAppBanner isHomePage={isPublicEditorialPage} />
 
       {/* Lazy-Loaded Portal Modals (Mounted on-demand into #offcampus-portal-root) */}
       <Suspense fallback={null}>
@@ -1115,6 +1158,19 @@ export default function App() {
             room={roomToEdit}
             onClose={handleCloseEditRoom}
             onRoomUpdated={handleRoomUpdated}
+          />
+        )}
+
+        {/* Contact Support & Dispute Resolution Desk Modal */}
+        {contactSupportState.open && (
+          <ContactSupportModal
+            key={contactSupportState.topic}
+            isOpen={contactSupportState.open}
+            initialTopic={contactSupportState.topic}
+            onClose={handleCloseContactSupport}
+            onTicketSubmitted={() => {
+              if (isAdmin) fetchPendingCount();
+            }}
           />
         )}
       </Suspense>

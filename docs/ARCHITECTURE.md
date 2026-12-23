@@ -31,6 +31,7 @@ flowchart LR
 | `agent_applications` | Pending/approved/rejected House Agent join requests |
 | `delete_requests` | Agent-submitted deletion requests requiring Main Admin approval |
 | `credential_alerts` | Flags raised when an agent changes their phone number or password so Main Admin can audit/clean previous records |
+| `support_tickets` | Student & parent disputes, monthly agency checkup requests, FRRO/Form C help, and repeat-dispute landlord tracking surfaced in the Main Admin Control Center |
 
 ### Connection Pooling (`server/db/pool.js`)
 - **Runtime traffic (`DATABASE_URL`)**: Uses Neon's PgBouncer `-pooler` endpoint with SSL verification (`sslmode=verify-full`), `max: 10`, and safe client socket error listeners (`withTransaction`) so transient drops never crash the Express process.

@@ -115,3 +115,24 @@ CREATE TABLE IF NOT EXISTS credential_alerts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_credential_alerts_status_created ON credential_alerts(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id TEXT PRIMARY KEY,
+  category TEXT NOT NULL CHECK (category IN ('dispute', 'parent', 'frro', 'general')),
+  sender_name TEXT NOT NULL,
+  contact_phone TEXT NOT NULL,
+  pg_room_name TEXT NOT NULL DEFAULT '',
+  landlord_name TEXT NOT NULL DEFAULT '',
+  landlord_phone TEXT NOT NULL DEFAULT '',
+  listing_id TEXT REFERENCES listings(id) ON DELETE SET NULL,
+  details TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved', 'dismissed')),
+  admin_notes TEXT NOT NULL DEFAULT '',
+  resolved_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_support_tickets_status_created ON support_tickets(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_category ON support_tickets(category);
+CREATE INDEX IF NOT EXISTS idx_support_tickets_landlord ON support_tickets(LOWER(landlord_name));
