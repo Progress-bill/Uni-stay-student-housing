@@ -144,21 +144,21 @@ export default function ContactSupportModal({ isOpen, onClose, initialTopic = 'd
         role="dialog"
         aria-modal="true"
         aria-label="Contact Off-Campus Support & Dispute Desk"
-        className="fixed inset-0 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-start sm:items-center justify-center p-3 sm:p-5 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+        className="fixed inset-0 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 pt-[calc(1rem+env(safe-area-inset-top))]"
       >
-        <div className="bg-[#FFFFFF] dark:bg-[#141D2F] text-[#1F2937] dark:text-[#F8FAFC] rounded-2xl sm:rounded-3xl shadow-2xl w-full max-w-xl my-auto overflow-hidden border border-[#EBEBEB] dark:border-[#1E293B] animate-in fade-in zoom-in-95 duration-150">
+        <div className="bg-[#FFFFFF] dark:bg-[#141D2F] text-[#1F2937] dark:text-[#F8FAFC] rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-xl sm:my-auto overflow-hidden border-t sm:border border-[#EBEBEB] dark:border-[#1E293B] animate-in fade-in slide-in-from-bottom-4 sm:zoom-in-95 duration-150">
           {/* Header */}
-          <div className="flex items-start justify-between gap-3 px-4 py-3.5 sm:px-6 sm:py-4 border-b border-[#EBEBEB] dark:border-[#1E293B] bg-[#0B1120] text-white">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center justify-between gap-2.5 px-4 py-3 sm:px-6 sm:py-4 border-b border-[#EBEBEB] dark:border-[#1E293B] bg-[#0B1120] text-white">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-[#00B67A]/20 border border-[#00B67A]/40 text-[#34D399] flex items-center justify-center shrink-0">
-                <Headphones className="w-5 h-5" />
+                <Headphones className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-extrabold text-white leading-tight">
+                <h2 className="text-sm sm:text-base font-extrabold text-white leading-tight truncate">
                   Contact Support &amp; Dispute Desk
                 </h2>
-                <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5">
-                  Logged directly to the Off-Campus Admin Desk for tracked resolution
+                <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 truncate">
+                  Logged directly to the Off-Campus Admin Desk
                 </p>
               </div>
             </div>
@@ -167,7 +167,7 @@ export default function ContactSupportModal({ isOpen, onClose, initialTopic = 'd
               onClick={onClose}
               disabled={submitting}
               aria-label="Close Contact Support"
-              className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 disabled:opacity-40"
+              className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-full text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0 disabled:opacity-40"
             >
               <X className="w-5 h-5" />
             </button>
@@ -211,7 +211,7 @@ export default function ContactSupportModal({ isOpen, onClose, initialTopic = 'd
               </div>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-3.5 max-h-[82dvh] overflow-y-auto">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-5 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-3 max-h-[82dvh] overflow-y-auto">
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/35 flex items-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-200">
                   <AlertCircle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
@@ -331,16 +331,16 @@ export default function ContactSupportModal({ isOpen, onClose, initialTopic = 'd
                   rows={2}
                   value={details}
                   onChange={(e) => setDetails(e.target.value)}
-                  placeholder="Share what happened (e.g. rent/electricity discrepancy, deposit return issue, Form C request, or parent checkup inquiry)..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#F9FAFB] dark:bg-[#0F172A] border border-[#EBEBEB] dark:border-[#1E293B] focus:border-[#00B67A] outline-none text-xs text-[#1F2937] dark:text-[#F8FAFC] placeholder-[#9CA3AF]"
+                  placeholder="e.g. rent/electricity issue, deposit dispute, Form C, or parent checkup..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#F9FAFB] dark:bg-[#0F172A] border border-[#EBEBEB] dark:border-[#1E293B] focus:border-[#00B67A] outline-none text-xs text-[#1F2937] dark:text-[#F8FAFC] placeholder-[#9CA3AF] resize-none"
                 />
               </div>
 
               {/* Assurance Note */}
-              <div className="p-2.5 rounded-xl bg-[#ECFDF5] dark:bg-[#064E3B]/40 border border-[#00B67A]/30 flex items-start gap-2 text-[11px] text-[#065F46] dark:text-[#A7F3D0] leading-relaxed">
+              <div className="p-2.5 rounded-xl bg-[#ECFDF5] dark:bg-[#064E3B]/40 border border-[#00B67A]/30 flex items-start gap-2 text-[11px] text-[#065F46] dark:text-[#A7F3D0] leading-snug">
                 <CheckCircle2 className="w-4 h-4 text-[#00B67A] dark:text-[#34D399] shrink-0 mt-0.5" />
                 <span>
-                  Every submission is saved in our database so the Main Admin team can track repeat-dispute landlords, schedule monthly checkups, and resolve student &amp; parent cases fast.
+                  Saved directly to our Admin Desk database to track repeat-dispute landlords, schedule monthly checkups, and resolve student &amp; parent cases fast.
                 </span>
               </div>
 
@@ -349,7 +349,7 @@ export default function ContactSupportModal({ isOpen, onClose, initialTopic = 'd
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#00B67A] hover:bg-[#059669] active:scale-[0.99] disabled:opacity-60 text-[#FFFFFF] text-xs sm:text-sm font-bold transition-all cursor-pointer"
+                  className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-full bg-[#00B67A] hover:bg-[#059669] active:scale-[0.99] disabled:opacity-60 text-[#FFFFFF] text-xs sm:text-sm font-bold transition-all cursor-pointer"
                 >
                   {submitting ? (
                     <>

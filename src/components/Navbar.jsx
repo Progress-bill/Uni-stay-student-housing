@@ -80,17 +80,17 @@ function Navbar({
 
   return (
     <header className="sticky top-0 z-50 w-full pt-[env(safe-area-inset-top)] bg-[#FFFFFF] dark:bg-[#0B1120] border-b border-[#EBEBEB] dark:border-[#1E293B] transition-colors duration-200">
-      <div className="max-w-7xl mx-auto px-3 sm:px-4 md:px-6 lg:px-8 w-full">
-        {/* Single-Row Solid Sticky Navbar */}
-        <div className="h-16 md:h-[74px] flex items-center justify-between gap-2 md:gap-4 w-full">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-4 md:px-6 lg:px-8 w-full">
+        {/* Single-Row Solid Sticky Navbar (Tuned for 360px-390px Portrait Phone Fit) */}
+        <div className="h-14 sm:h-16 md:h-[74px] flex items-center justify-between gap-1.5 sm:gap-2 md:gap-4 w-full">
           {/* LEFT SIDE — Off-Campus Logo + VERIFIED PORTAL Badge */}
           <button
             type="button"
             onClick={() => onNavigateHome && onNavigateHome()}
             aria-label="Off-Campus Home"
-            className="group flex items-center gap-2.5 sm:gap-3 shrink-0 text-left cursor-pointer"
+            className="group flex items-center gap-2 sm:gap-3 shrink-0 text-left cursor-pointer min-w-0"
           >
-            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full shrink-0 overflow-hidden border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] transition-transform duration-200 group-hover:scale-105">
+            <div className="w-8 h-8 sm:w-11 sm:h-11 rounded-full shrink-0 overflow-hidden border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] transition-transform duration-200 group-hover:scale-105">
               <img
                 src="/off-campus-logo.png"
                 alt="Off-Campus Logo"
@@ -100,9 +100,9 @@ function Navbar({
                 className="w-full h-full object-cover"
               />
             </div>
-            <div className="flex flex-col">
+            <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-[17px] sm:text-[21px] font-bold tracking-[-0.02em] text-[#1F2937] dark:text-[#F8FAFC] whitespace-nowrap leading-none">
+                <span className="text-[15px] sm:text-[21px] font-bold tracking-[-0.02em] text-[#1F2937] dark:text-[#F8FAFC] whitespace-nowrap leading-none">
                   Off-Campus
                 </span>
                 <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 text-[12px] leading-tight uppercase font-bold tracking-[0.04em] rounded-full bg-[#ECFDF5] dark:bg-[#064E3B] text-[#00B67A] dark:text-[#34D399] border border-[#00B67A]/30 dark:border-[#00B67A]/40 shrink-0 whitespace-nowrap">
@@ -144,7 +144,7 @@ function Navbar({
           )}
 
           {/* RIGHT SIDE — Route-Aware Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {/* About Us — Shown on HomePage and Rooms Explorer */}
             {!isAboutPage && (
               <a
@@ -157,9 +157,9 @@ function Navbar({
                 }}
                 title="About Off-Campus"
                 aria-label="About Us"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] text-xs lg:text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 h-9 px-2 sm:px-3.5 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] text-[11px] sm:text-xs lg:text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <Info className="w-4 h-4 text-[#00B67A] dark:text-[#34D399] shrink-0" />
+                <Info className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#00B67A] dark:text-[#34D399] shrink-0" />
                 {isHomePage ? (
                   <>
                     <span className="sm:hidden">About</span>
@@ -183,10 +183,11 @@ function Navbar({
                 }}
                 title="Explore Rooms"
                 aria-label="Explore Rooms"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 md:px-4 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] text-xs lg:text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 h-9 px-2.5 sm:px-3.5 md:px-4 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] text-[11px] sm:text-xs lg:text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <Compass className="w-4 h-4 text-[#00B67A] dark:text-[#34D399] shrink-0" />
-                <span className="hidden min-[440px]:inline">Explore Rooms</span>
+                <Compass className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#00B67A] dark:text-[#34D399] shrink-0" />
+                <span className="sm:hidden">Rooms</span>
+                <span className="hidden sm:inline">Explore Rooms</span>
               </a>
             )}
 
@@ -234,9 +235,9 @@ function Navbar({
                 onClick={() => onOpenContactSupport('dispute')}
                 title="Contact Support & Dispute Desk"
                 aria-label="Contact Support"
-                className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 sm:px-3.5 rounded-full border border-[#00B67A]/35 dark:border-[#34D399]/35 bg-[#ECFDF5] dark:bg-[#064E3B]/70 hover:bg-[#D1FAE5] dark:hover:bg-[#065F46] text-[#047857] dark:text-[#34D399] text-xs lg:text-sm font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 h-9 px-2 sm:px-3.5 rounded-full border border-[#00B67A]/35 dark:border-[#34D399]/35 bg-[#ECFDF5] dark:bg-[#064E3B]/70 hover:bg-[#D1FAE5] dark:hover:bg-[#065F46] text-[#047857] dark:text-[#34D399] text-[11px] sm:text-xs lg:text-sm font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
-                <Headphones className="w-4 h-4 shrink-0" />
+                <Headphones className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                 <span className="sm:hidden">Support</span>
                 <span className="hidden sm:inline">Contact Support</span>
               </button>

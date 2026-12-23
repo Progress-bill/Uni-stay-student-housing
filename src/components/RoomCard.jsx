@@ -459,9 +459,9 @@ function RoomCard({
           )}
         </div>
 
-        {/* Compact Action Buttons Footer (Single-row ultra-clean layout for Agent/Admin) */}
+        {/* Compact Action Buttons Footer (Full touch height on mobile, crisp single-row layout) */}
         <div className={`${
-          isStaffCompact ? 'mt-2 pt-2 gap-1 flex-nowrap' : 'mt-2.5 pt-2.5 gap-1.5 flex-wrap'
+          isStaffCompact ? 'mt-2 pt-2 gap-1.5 flex-nowrap' : 'mt-3 pt-2.5 gap-2 flex-nowrap'
         } border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between`}>
           {/* Watch Video Button */}
           {room.videoUrl && (
@@ -469,13 +469,13 @@ function RoomCard({
               onClick={() => onWatchVideo(room)}
               className={`${
                 isStaffCompact
-                  ? 'flex-1 min-w-0 py-1 px-2 text-[10.5px]'
-                  : 'flex-1 min-w-[96px] py-1.5 px-2.5 text-[11px]'
+                  ? 'flex-1 min-w-0 min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 px-2 text-[11px] sm:text-[10.5px]'
+                  : 'flex-1 min-w-0 min-h-[40px] sm:min-h-0 py-2 sm:py-1.5 px-2.5 text-xs sm:text-[11px]'
               } inline-flex items-center justify-center gap-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 dark:bg-[#10B981]/15 dark:hover:bg-[#10B981]/25 dark:text-[#10B981] dark:border dark:border-[#10B981]/30 font-bold transition-all cursor-pointer whitespace-nowrap`}
               title="Watch Room Tour Video"
             >
               <Video className={isStaffCompact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
-              <span className="truncate">{isStaffCompact ? 'Tour' : 'Tour Video'}</span>
+              <span>{isStaffCompact ? 'Tour' : 'Tour Video'}</span>
             </button>
           )}
 
@@ -486,13 +486,13 @@ function RoomCard({
             rel="noopener noreferrer"
             className={`${
               isStaffCompact
-                ? 'flex-1 min-w-0 py-1 px-2 text-[10.5px]'
-                : 'flex-1 min-w-[100px] py-1.5 px-2.5 text-[11px]'
+                ? 'flex-1 min-w-0 min-h-[36px] sm:min-h-0 py-1.5 sm:py-1 px-2 text-[11px] sm:text-[10.5px]'
+                : 'flex-1 min-w-0 min-h-[40px] sm:min-h-0 py-2 sm:py-1.5 px-2.5 text-xs sm:text-[11px]'
             } inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white dark:bg-[#10B981] dark:hover:bg-emerald-400 dark:text-[#052E16] font-bold shadow-xs shadow-emerald-600/20 dark:shadow-emerald-950/40 transition-all cursor-pointer whitespace-nowrap`}
             title={isAgent ? "Inquire room status with Admin for your client" : "WhatsApp Admin (+91 9041543868)"}
           >
             <MessageCircle className={isStaffCompact ? 'w-3 h-3 shrink-0' : 'w-3.5 h-3.5 shrink-0'} />
-            <span className="truncate">{isAgent ? 'Inquire' : isAdmin ? 'WhatsApp' : 'WhatsApp Agent'}</span>
+            <span>{isAgent ? 'Inquire' : isAdmin ? 'WhatsApp' : 'WhatsApp Agent'}</span>
           </a>
 
           {/* Edit Listing Details Action */}

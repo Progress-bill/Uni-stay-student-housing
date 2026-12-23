@@ -153,9 +153,11 @@ function PriceTierCarousel({
             <div
               key={room.id}
               className={`flex-none ${
-                isStaffCompact
-                  ? 'basis-[70%] max-w-[244px] md:basis-[240px] md:max-w-[240px]'
-                  : 'basis-[76%] max-w-[272px] md:basis-[264px] md:max-w-[264px]'
+                rooms.length === 1
+                  ? 'basis-full max-w-none sm:basis-[300px] sm:max-w-[300px]'
+                  : isStaffCompact
+                  ? 'basis-[82%] max-w-[304px] md:basis-[240px] md:max-w-[240px]'
+                  : 'basis-[86%] max-w-[330px] sm:basis-[280px] sm:max-w-[280px]'
               } snap-start flex`}
             >
               <RoomCard

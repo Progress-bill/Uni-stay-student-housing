@@ -133,30 +133,31 @@ function AboutPage({
   return (
     <div className="min-h-screen w-full overflow-x-clip bg-[#FFFFFF] dark:bg-[#0B1120] text-[#1F2937] dark:text-[#F8FAFC] font-['Plus_Jakarta_Sans','Inter',sans-serif] transition-colors duration-200">
       {/* ====================================================================
-          1. FULL-WIDTH ABOUT US BANNER HERO (Off-Campus Agent Team Backdrop)
+          1. FULL-WIDTH ABOUT US BANNER HERO (Portrait-Friendly Team Framing)
          ==================================================================== */}
-      <section className="relative w-full h-[260px] sm:h-[320px] md:h-[380px] overflow-hidden bg-[#0B1120]">
+      <section className="relative w-full h-[230px] sm:h-[320px] md:h-[400px] overflow-hidden bg-[#0B1120]">
         <img
           src="/about-agent-team.jpg"
           alt="Off-Campus student housing agent team"
-          className="absolute inset-0 w-full h-full object-cover object-[center_26%] opacity-90"
+          className="absolute inset-0 w-full h-full object-cover object-[center_20%] opacity-95"
         />
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(180deg, rgba(11, 17, 32, 0.34) 0%, rgba(11, 17, 32, 0.56) 55%, rgba(11, 17, 32, 0.80) 100%)'
+              'linear-gradient(180deg, rgba(11, 17, 32, 0.08) 0%, rgba(11, 17, 32, 0.16) 52%, rgba(11, 17, 32, 0.86) 100%)'
           }}
           aria-hidden="true"
         />
-        <div className="relative z-10 h-full max-w-4xl mx-auto px-4 sm:px-6 flex flex-col items-center justify-end pb-8 sm:pb-10 md:pb-12 text-center">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-[0.08em] bg-[#0B1120]/70 backdrop-blur-xs text-[#34D399] border border-white/20 mb-2.5">
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>Verified Student Housing &amp; Oversight Portal</span>
+        <div className="relative z-10 h-full max-w-4xl mx-auto px-3.5 sm:px-6 flex flex-col items-center justify-end pb-3.5 sm:pb-8 md:pb-10 text-center">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.06em] bg-[#0B1120]/75 backdrop-blur-xs text-[#34D399] border border-white/20 mb-1.5 sm:mb-2.5 whitespace-nowrap">
+            <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+            <span className="sm:hidden">Verified Housing &amp; Oversight</span>
+            <span className="hidden sm:inline">Verified Student Housing &amp; Oversight Portal</span>
           </span>
           <h1
-            className="text-[32px] sm:text-[40px] md:text-[46px] font-extrabold tracking-[-0.02em] text-[#FFFFFF] leading-tight"
-            style={{ textShadow: '0 2px 16px rgba(0, 0, 0, 0.65)' }}
+            className="text-[26px] sm:text-[38px] md:text-[46px] font-extrabold tracking-[-0.02em] text-[#FFFFFF] leading-none"
+            style={{ textShadow: '0 2px 14px rgba(0, 0, 0, 0.75)' }}
           >
             About Us
           </h1>
@@ -168,13 +169,13 @@ function AboutPage({
          ==================================================================== */}
       <section
         aria-labelledby="about-story-heading"
-        className="max-w-4xl mx-auto px-4 sm:px-6 pt-12 pb-8 sm:pt-14 sm:pb-10"
+        className="max-w-4xl mx-auto px-4 sm:px-6 pt-8 pb-6 sm:pt-14 sm:pb-10"
       >
         <h2 id="about-story-heading" className="sr-only">
           About Off-Campus
         </h2>
 
-        <div className="space-y-5 text-[15px] sm:text-[16px] leading-[1.8] text-[#4B5563] dark:text-[#CBD5E1]">
+        <div className="space-y-4 sm:space-y-5 text-[14px] sm:text-[16px] leading-[1.7] sm:leading-[1.8] text-[#4B5563] dark:text-[#CBD5E1]">
           <p>
             <strong className="font-bold text-[#1F2937] dark:text-[#F8FAFC]">Off-Campus</strong> provides a
             convenient, accountable platform for university students to find and secure verified PG rooms and
@@ -254,7 +255,7 @@ function AboutPage({
             <button
               type="button"
               onClick={() => onOpenContactSupport && onOpenContactSupport('dispute')}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#ED3A56] hover:bg-[#D62844] text-[#FFFFFF] text-[13px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap self-start md:self-auto"
+              className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-[#ED3A56] hover:bg-[#D62844] text-[#FFFFFF] text-[13px] font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Headphones className="w-4 h-4 shrink-0" />
               <span>Open Support &amp; Dispute Desk</span>
@@ -309,9 +310,9 @@ function AboutPage({
                         <button
                           type="button"
                           onClick={() => onOpenContactSupport && onOpenContactSupport('dispute')}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#ED3A56] hover:bg-[#D62844] text-[#FFFFFF] text-[12px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                          className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#ED3A56] hover:bg-[#D62844] text-[#FFFFFF] text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                         >
-                          <Headphones className="w-3.5 h-3.5 shrink-0" />
+                          <Headphones className="w-4 h-4 shrink-0" />
                           <span>Report a Dispute / Contact Support</span>
                         </button>
                       </div>
@@ -367,7 +368,7 @@ function AboutPage({
                       <button
                         type="button"
                         onClick={handleInstallButton}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#ED3A56] hover:bg-[#D62844] text-[#FFFFFF] text-[13px] font-bold transition-colors cursor-pointer"
+                        className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-[#ED3A56] hover:bg-[#D62844] text-[#FFFFFF] text-[13px] font-bold transition-colors cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5 shrink-0" />
                         <span>

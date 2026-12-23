@@ -45,6 +45,8 @@ body,
 #root {
   max-width: 100%;
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
 
 /* Frosted translucent top header surface (Light & Dark Mode, GPU-composited for zero scroll jitter) */

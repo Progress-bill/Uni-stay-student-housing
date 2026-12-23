@@ -97,14 +97,14 @@ function HomePage({
       {/* ====================================================================
           1. HERO SECTION — Full-Width Live Video Backdrop + Scrim + Solid Pill Search
          ==================================================================== */}
-      <section className="relative w-full h-[460px] md:h-[540px] overflow-hidden">
+      <section className="relative w-full h-[380px] sm:h-[450px] md:h-[540px] overflow-hidden">
         {/* Live Looping Apartment Video + Warm Poster Fallback + Dark Scrim (rgba(0,0,0,0.35 -> 0.45)) */}
         <HomeVideoBackground src="/background.mp4" poster="/hero-student-room.jpg" isActive />
 
         {/* Centered Hero Content Stack */}
-        <div className="relative z-10 flex flex-col items-center justify-center h-full text-center px-4 max-w-4xl mx-auto">
+        <div className="relative z-10 flex flex-col items-center justify-center h-full text-center px-3.5 sm:px-4 max-w-4xl mx-auto">
           <h1
-            className="text-[28px] sm:text-[32px] md:text-[44px] lg:text-[48px] font-bold leading-[1.15] tracking-[-0.02em] text-[#FFFFFF] mb-6 max-w-3xl"
+            className="text-[24px] sm:text-[32px] md:text-[44px] lg:text-[48px] font-bold leading-[1.16] tracking-[-0.02em] text-[#FFFFFF] mb-4 sm:mb-6 max-w-3xl"
             style={{ textShadow: '0 2px 12px rgba(0, 0, 0, 0.35)' }}
           >
             Find verified student PGs &amp; rooms with real video tours.
@@ -118,17 +118,18 @@ function HomePage({
             className="w-full max-w-2xl"
           >
             <div
-              className="w-full bg-[#FFFFFF] dark:bg-[#141D2F] rounded-full p-2 pl-5 sm:pl-6 flex items-center gap-2 border border-[#EBEBEB] dark:border-[#1E293B] transition-colors duration-200"
+              className="w-full bg-[#FFFFFF] dark:bg-[#141D2F] rounded-full p-1.5 pl-4 sm:p-2 sm:pl-6 flex items-center gap-2 border border-[#EBEBEB] dark:border-[#1E293B] transition-colors duration-200"
               style={{ boxShadow: '0 12px 32px rgba(0, 0, 0, 0.16)' }}
             >
               <div className="relative flex-1 min-w-0 flex items-center">
                 {!heroQuery && !searchFocused && (
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 flex items-center text-[15px] sm:text-[16px] text-[#6B7280] dark:text-[#94A3B8] truncate pr-2"
+                    className="pointer-events-none absolute inset-0 flex items-center text-[13px] sm:text-[16px] text-[#6B7280] dark:text-[#94A3B8] truncate pr-1"
                   >
-                    Search by&nbsp;
-                    <strong className="font-bold text-[#111827] dark:text-[#F8FAFC]">College, Area, or Room Type...</strong>
+                    Search&nbsp;
+                    <strong className="font-bold text-[#111827] dark:text-[#F8FAFC] sm:hidden">College, Area, or PG...</strong>
+                    <strong className="hidden sm:inline font-bold text-[#111827] dark:text-[#F8FAFC]">by College, Area, or Room Type...</strong>
                   </span>
                 )}
                 <input
@@ -137,9 +138,9 @@ function HomePage({
                   onFocus={() => setSearchFocused(true)}
                   onBlur={() => setSearchFocused(false)}
                   onChange={(e) => setHeroQuery(e.target.value)}
-                  placeholder={searchFocused ? 'Search by College, Area, or Room Type...' : ''}
+                  placeholder={searchFocused ? 'College, Area, or PG...' : ''}
                   aria-label="Search by College, Area, or Room Type"
-                  className="w-full min-w-0 bg-transparent text-[#111827] dark:text-[#F8FAFC] placeholder-[#6B7280] dark:placeholder-[#94A3B8] text-[15px] sm:text-[16px] font-medium focus:outline-none py-1.5"
+                  className="w-full min-w-0 bg-transparent text-[#111827] dark:text-[#F8FAFC] placeholder-[#6B7280] dark:placeholder-[#94A3B8] text-[14px] sm:text-[16px] font-medium focus:outline-none py-1.5"
                 />
               </div>
 
@@ -147,15 +148,15 @@ function HomePage({
                 type="submit"
                 aria-label="Search rooms"
                 title="Search rooms"
-                className="h-11 w-11 md:h-12 md:w-12 rounded-full bg-[#ED3A56] hover:bg-[#D62844] active:scale-95 text-[#FFFFFF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                className="h-10 w-10 sm:h-11 sm:w-11 md:h-12 md:w-12 rounded-full bg-[#ED3A56] hover:bg-[#D62844] active:scale-95 text-[#FFFFFF] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               >
-                <Search className="w-5 h-5 text-[#FFFFFF] stroke-[2.5]" />
+                <Search className="w-4 h-4 sm:w-5 sm:h-5 text-[#FFFFFF] stroke-[2.5]" />
               </button>
             </div>
           </form>
 
           {/* Trust Strip (Directly Below Search Bar) */}
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 md:gap-6 mt-5 text-[13px] md:text-[14px] text-[#FFFFFF] font-medium">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 sm:gap-x-4 md:gap-6 mt-4 sm:mt-5 text-[12px] sm:text-[13px] md:text-[14px] text-[#FFFFFF] font-medium">
             <span className="inline-flex items-center gap-1.5">
               <CheckCircle2 className="w-4 h-4 text-[#00B67A] shrink-0" />
               <span>Verified Video Tours</span>
@@ -185,23 +186,23 @@ function HomePage({
       {/* ====================================================================
           2. "WELCOME BACK" — RECENTLY VISITED ROOMS (from localStorage)
          ==================================================================== */}
-      <section aria-labelledby="welcome-back-heading" className="pt-12 pb-8 px-4 sm:px-6 max-w-7xl mx-auto">
-        <div className="flex items-end justify-between gap-3 mb-5">
-          <div>
+      <section aria-labelledby="welcome-back-heading" className="pt-8 pb-6 sm:pt-12 sm:pb-8 px-3.5 sm:px-6 max-w-7xl mx-auto">
+        <div className="flex items-end justify-between gap-2.5 mb-4 sm:mb-5">
+          <div className="min-w-0">
             <h2
               id="welcome-back-heading"
-              className="text-[24px] md:text-[28px] font-bold tracking-[-0.015em] text-[#1F2937] dark:text-[#F8FAFC] leading-tight"
+              className="text-[20px] sm:text-[24px] md:text-[28px] font-bold tracking-[-0.015em] text-[#1F2937] dark:text-[#F8FAFC] leading-tight"
             >
               Welcome back
             </h2>
-            <p className="text-[14px] md:text-[15px] text-[#6B7280] dark:text-[#94A3B8] mt-1">
+            <p className="text-[13px] sm:text-[14px] md:text-[15px] text-[#6B7280] dark:text-[#94A3B8] mt-1 leading-snug">
               Pick up right where you left off with rooms you recently watched.
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigateRooms({})}
-            className="inline-flex items-center gap-1 text-[14px] font-bold text-[#ED3A56] hover:text-[#D62844] dark:hover:text-[#FB7185] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            className="inline-flex items-center gap-1 text-[13px] sm:text-[14px] font-bold text-[#ED3A56] hover:text-[#D62844] dark:hover:text-[#FB7185] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           >
             <span>Explore Rooms →</span>
           </button>
@@ -293,13 +294,13 @@ function HomePage({
         {/* ====================================================================
             3. "RECOMMENDED FOR YOU" — HORIZONTAL ROOM PREVIEW CAROUSEL
            ==================================================================== */}
-        <div className="mt-12 space-y-5">
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <h2 className="text-[24px] md:text-[28px] font-bold tracking-[-0.015em] text-[#1F2937] dark:text-[#F8FAFC] leading-tight">
+        <div className="mt-9 sm:mt-12 space-y-4 sm:space-y-5">
+          <div className="flex items-end justify-between gap-2.5">
+            <div className="min-w-0">
+              <h2 className="text-[20px] sm:text-[24px] md:text-[28px] font-bold tracking-[-0.015em] text-[#1F2937] dark:text-[#F8FAFC] leading-tight">
                 Recommended for you
               </h2>
-              <p className="text-[14px] md:text-[15px] text-[#6B7280] dark:text-[#94A3B8] mt-1">
+              <p className="text-[13px] sm:text-[14px] md:text-[15px] text-[#6B7280] dark:text-[#94A3B8] mt-1 leading-snug">
                 Verified student rooms with real 3-part video walkthroughs and upfront bills.
               </p>
             </div>
@@ -409,7 +410,7 @@ function HomePage({
                   <article
                     key={room.id}
                     onClick={() => onNavigateRooms({ roomId: room.id })}
-                    className="group snap-start shrink-0 w-[285px] sm:w-[325px] rounded-2xl bg-[#FFFFFF] dark:bg-[#141D2F] border border-[#EBEBEB] dark:border-[#1E293B] hover:border-[#D1D5DB] dark:hover:border-[#334155] overflow-hidden transition-all duration-200 flex flex-col cursor-pointer"
+                    className="group snap-start shrink-0 w-[82vw] max-w-[310px] sm:w-[325px] sm:max-w-none rounded-2xl bg-[#FFFFFF] dark:bg-[#141D2F] border border-[#EBEBEB] dark:border-[#1E293B] hover:border-[#D1D5DB] dark:hover:border-[#334155] overflow-hidden transition-all duration-200 flex flex-col cursor-pointer"
                     style={CARD_SHADOW_STYLE}
                   >
                     {/* Crisp Rounded Thumbnail */}
@@ -526,12 +527,12 @@ function HomePage({
       </section>
 
       {/* ====================================================================
-          4. KEY METRICS BAR, 3 EASY STEPS, WHY OFF-CAMPUS & CTA (Solid Light / Dark)
+          4. KEY METRICS BAR, 3 EASY STEPS & CTA (Solid Light / Dark)
          ==================================================================== */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-12 sm:space-y-16 pb-14 pt-4">
+      <div className="max-w-7xl mx-auto px-3.5 sm:px-6 space-y-8 sm:space-y-14 pb-12 sm:pb-14 pt-2 sm:pt-4">
         {/* Key Metrics Bar */}
         <section aria-label="Key platform pillars">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-5">
             <div
               className="p-6 rounded-2xl bg-[#FFFFFF] dark:bg-[#141D2F] border border-[#EBEBEB] dark:border-[#1E293B] flex items-start gap-4 transition-colors"
               style={CARD_SHADOW_STYLE}

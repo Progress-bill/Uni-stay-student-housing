@@ -935,8 +935,8 @@ export default function App() {
                 )}
               </p>
 
-              {/* Price Sort Controls */}
-              <div className="flex flex-wrap items-center gap-1.5 bg-white/90 border border-slate-200/90 dark:bg-[#141D2F] dark:border-white/[0.08] shadow-2xs p-1 rounded-xl w-full sm:w-auto">
+              {/* Price Sort Controls (Desktop only — mobile already has 1-tap sort in FilterBar) */}
+              <div className="hidden sm:flex flex-wrap items-center gap-1.5 bg-white/90 border border-slate-200/90 dark:bg-[#141D2F] dark:border-white/[0.08] shadow-2xs p-1 rounded-xl w-auto">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 px-1.5 flex items-center gap-1">
                   Sort:
                 </span>
