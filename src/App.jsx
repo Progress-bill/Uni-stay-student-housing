@@ -1022,15 +1022,16 @@ export default function App() {
         </>
       )}
 
-      {/* Floating Widgets (WhatsApp, View Mode Switcher, Calculator) */}
+      {/* Floating Widgets (WhatsApp on all pages; Admin/Agent Map Switcher ONLY on /rooms) */}
       <FloatingAgentWidget
         viewMode={viewMode}
         setViewMode={setViewMode}
         onOpenAddModal={handleOpenAddModal}
+        isHomePage={isHomePage}
       />
 
       {/* Cross-Platform PWA Install Prompt (Android, iOS Safari, Desktop) */}
-      <InstallAppBanner />
+      <InstallAppBanner isHomePage={isHomePage} />
 
       {/* Lazy-Loaded Portal Modals (Mounted on-demand into #offcampus-portal-root) */}
       <Suspense fallback={null}>

@@ -25,6 +25,7 @@ import {
 import MapView from './MapView';
 import ModalPortal from './ModalPortal';
 import { useAuth } from '../context/AuthContext';
+import { uploadMediaDirectToCloudinary, MAX_VIDEO_SIZE_MB, MAX_IMAGE_SIZE_MB } from '../utils/cloudinaryUpload';
 
 export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
   if (!isOpen) return null;
@@ -71,6 +72,8 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
   const [imageUrlFallback, setImageUrlFallback] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadStatusText, setUploadStatusText] = useState('');
+  const [uploadPercent, setUploadPercent] = useState(0);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Reverse geocoding helper (Fast cached backend proxy with client fallback)
@@ -221,8 +224,69 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
 
     setIsSubmitting(true);
     setErrorMsg('');
+    setUploadStatusText('Preparing upload...');
+    setUploadPercent(0);
 
     try {
+      // Upload selected video/image files directly to Cloudinary with live progress
+      // (avoids Render's HTTP proxy timeout & memory limits on large multi-video uploads).
+      const directUploads = {
+        sleeping: null,
+        kitchen: null,
+        washing: null,
+        image: null
+      };
+
+      const fileTasks = [
+        videoSleepingFile ? { key: 'sleeping', file: videoSleepingFile, resourceType: 'video', label: 'Sleeping Room video' } : null,
+        videoKitchenFile ? { key: 'kitchen', file: videoKitchenFile, resourceType: 'video', label: 'Kitchen video' } : null,
+        videoWashingFile ? { key: 'washing', file: videoWashingFile, resourceType: 'video', label: 'Washing Room video' } : null,
+        imageFile ? { key: 'image', file: imageFile, resourceType: 'image', label: 'Cover photo' } : null
+      ].filter(Boolean);
+
+      // Pre-validate all file sizes upfront so we never upload partial clips before catching an oversized file
+      for (const task of fileTasks) {
+        const sizeMb = task.file.size / (1024 * 1024);
+        const maxMb = task.resourceType === 'image' ? MAX_IMAGE_SIZE_MB : MAX_VIDEO_SIZE_MB;
+        if (sizeMb > maxMb) {
+          throw new Error(
+            `${task.label} is ${sizeMb.toFixed(1)} MB, which exceeds the ${maxMb} MB per-file limit. Please trim or compress it first.`
+          );
+        }
+      }
+
+      let fallbackToServerMultipart = false;
+
+      if (fileTasks.length > 0) {
+        const totalSteps = fileTasks.length;
+        for (let i = 0; i < fileTasks.length; i++) {
+          const task = fileTasks[i];
+          setUploadStatusText(`Uploading ${task.label} (${i + 1}/${totalSteps})...`);
+          try {
+            const uploaded = await uploadMediaDirectToCloudinary(task.file, {
+              resourceType: task.resourceType,
+              label: task.label,
+              onProgress: (pct) => {
+                const overall = Math.round(((i + pct / 100) / totalSteps) * 90);
+                setUploadPercent(overall);
+                setUploadStatusText(`Uploading ${task.label} (${i + 1}/${totalSteps}) — ${pct}%`);
+              }
+            });
+            directUploads[task.key] = uploaded;
+          } catch (uploadErr) {
+            // Only fall back to server multipart if Cloudinary is intentionally not configured (local disk dev mode)
+            if (uploadErr?.code === 'CLOUDINARY_NOT_CONFIGURED') {
+              fallbackToServerMultipart = true;
+              break;
+            }
+            throw uploadErr;
+          }
+        }
+      }
+
+      setUploadStatusText('Saving room listing to Neon Postgres...');
+      setUploadPercent(95);
+
       const formData = new FormData();
       formData.append('title', title);
       formData.append('description', description);
@@ -243,26 +307,38 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
       formData.append('agentId', user?.id || 'user-admin-1');
       formData.append('agentName', user?.name || 'Off-Campus Housing Desk');
 
-      // Append 3-part video tree files or URLs
-      if (videoSleepingFile) {
+      // Attach direct-uploaded Cloudinary URLs + public_ids (or local-dev fallback files)
+      if (directUploads.sleeping?.url) {
+        formData.append('videoUrl_sleeping', directUploads.sleeping.url);
+        if (directUploads.sleeping.publicId) formData.append('videoPublicId_sleeping', directUploads.sleeping.publicId);
+      } else if (fallbackToServerMultipart && videoSleepingFile) {
         formData.append('video_sleeping', videoSleepingFile);
       } else if (videoSleepingUrl.trim()) {
         formData.append('videoUrl_sleeping', videoSleepingUrl.trim());
       }
 
-      if (videoKitchenFile) {
+      if (directUploads.kitchen?.url) {
+        formData.append('videoUrl_kitchen', directUploads.kitchen.url);
+        if (directUploads.kitchen.publicId) formData.append('videoPublicId_kitchen', directUploads.kitchen.publicId);
+      } else if (fallbackToServerMultipart && videoKitchenFile) {
         formData.append('video_kitchen', videoKitchenFile);
       } else if (videoKitchenUrl.trim()) {
         formData.append('videoUrl_kitchen', videoKitchenUrl.trim());
       }
 
-      if (videoWashingFile) {
+      if (directUploads.washing?.url) {
+        formData.append('videoUrl_washing', directUploads.washing.url);
+        if (directUploads.washing.publicId) formData.append('videoPublicId_washing', directUploads.washing.publicId);
+      } else if (fallbackToServerMultipart && videoWashingFile) {
         formData.append('video_washing', videoWashingFile);
       } else if (videoWashingUrl.trim()) {
         formData.append('videoUrl_washing', videoWashingUrl.trim());
       }
 
-      if (imageFile) {
+      if (directUploads.image?.url) {
+        formData.append('imageUrl', directUploads.image.url);
+        if (directUploads.image.publicId) formData.append('imagePublicId', directUploads.image.publicId);
+      } else if (fallbackToServerMultipart && imageFile) {
         formData.append('image', imageFile);
       } else if (imageUrlFallback) {
         formData.append('imageUrl', imageUrlFallback);
@@ -273,18 +349,28 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
         body: formData
       });
 
-      const data = await res.json();
-      if (data.success) {
+      const rawText = await res.text();
+      let data = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
+
+      if (res.ok && data.success) {
+        setUploadPercent(100);
         onRoomAdded(data.data);
         onClose();
       } else {
-        setErrorMsg(data.message || 'Failed to add room.');
+        setErrorMsg(data.message || `Failed to publish room (HTTP ${res.status}).`);
       }
     } catch (err) {
-      console.error(err);
-      setErrorMsg('Error connecting to server. Please try again.');
+      console.error('AddRoomModal upload error:', err);
+      setErrorMsg(err?.message || 'Error connecting to server. Please try again.');
     } finally {
       setIsSubmitting(false);
+      setUploadStatusText('');
+      setUploadPercent(0);
     }
   };
 
@@ -608,7 +694,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
                 </p>
               </div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100/80 px-2.5 py-1 rounded-full w-fit shrink-0">
-                Max 500MB / Video
+                Max {MAX_VIDEO_SIZE_MB}MB / Video
               </span>
             </div>
 
@@ -954,12 +1040,32 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
             </div>
           </div>
 
+          {/* Live Direct-to-Cloudinary Upload Progress */}
+          {isSubmitting && (
+            <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs font-bold text-blue-900">
+                <span className="flex items-center gap-2 min-w-0">
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
+                  <span className="truncate">{uploadStatusText || 'Uploading media & saving listing...'}</span>
+                </span>
+                <span className="font-mono shrink-0">{uploadPercent}%</span>
+              </div>
+              <div className="w-full h-2 bg-blue-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-blue-600 rounded-full transition-all duration-200"
+                  style={{ width: `${Math.max(4, uploadPercent)}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {/* Modal Footer */}
           <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3 pt-4 border-t border-slate-100">
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold text-xs transition-colors cursor-pointer"
+              disabled={isSubmitting}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl text-slate-600 hover:bg-slate-100 disabled:opacity-40 font-semibold text-xs transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -968,7 +1074,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
               disabled={isSubmitting}
               className="min-h-[44px] px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs shadow-md shadow-blue-600/30 transition-all cursor-pointer disabled:opacity-50"
             >
-              {isSubmitting ? 'Uploading & Saving...' : 'Publish Room Listing'}
+              {isSubmitting ? (uploadStatusText || 'Uploading & Saving...') : 'Publish Room Listing'}
             </button>
           </div>
 

@@ -10,10 +10,11 @@ import { useAuth } from '../context/AuthContext';
 
 function FloatingAgentWidget({ 
   viewMode, 
-  setViewMode 
+  setViewMode,
+  isHomePage = false
 }) {
   const { isAdmin, isAgent, user } = useAuth();
-  const canAccessMap = isAdmin || isAgent;
+  const canAccessMap = (isAdmin || isAgent) && !isHomePage;
 
   // Dynamic opacity state: translucent when idle/scrolling, solid & opaque on click/hover/interaction
   const [isActiveState, setIsActiveState] = useState(false);

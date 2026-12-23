@@ -75,13 +75,14 @@ const uploadFileToCloudinary = async (localFilePath, resourceType = 'image', fol
   };
 
   if (resourceType === 'video') {
+    // Do NOT pass synchronous delivery transforms (audio_codec/quality/fetch_format) during upload_large:
+    // Cloudinary Free tier rejects synchronous transcoding on larger videos, and optimizeVideoUrl()
+    // already applies /ac_none,q_auto/ cleanly at delivery time.
     uploadOptions.chunk_size = 6000000; // 6MB chunks for reliable large video uploads
-    uploadOptions.audio_codec = 'none';
-    uploadOptions.quality = 'auto:good';
-    uploadOptions.fetch_format = 'auto';
   }
 
   const maxAttempts = 3;
+  let lastError = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const uploadResult = resourceType === 'video'
@@ -108,6 +109,7 @@ const uploadFileToCloudinary = async (localFilePath, resourceType = 'image', fol
         resourceType: uploadResult.resource_type || resourceType
       };
     } catch (err) {
+      lastError = err;
       const errCode = err?.code || err?.error?.code;
       const isTransient = TRANSIENT_NET_CODES.has(errCode) || err?.http_code === 499 || err?.http_code >= 500;
       console.error(`[Cloudinary] Upload attempt ${attempt}/${maxAttempts} failed for ${path.basename(localFilePath)}:`, err?.message || errCode || err);
@@ -115,10 +117,11 @@ const uploadFileToCloudinary = async (localFilePath, resourceType = 'image', fol
         await new Promise((r) => setTimeout(r, attempt * 1500));
         continue;
       }
-      return null;
+      break;
     }
   }
-  return null;
+  const errMsg = lastError?.message || lastError?.error?.message || 'Cloudinary upload failed';
+  throw new Error(errMsg);
 };
 
 // Automatically ensure Cloudinary video URLs deliver without audio (ac_none) and optimized (q_auto)
@@ -1950,20 +1953,75 @@ app.put('/api/listings/:id', requireAuth, async (req, res) => {
   }
 });
 
+// POST /api/cloudinary/sign-upload — Generate a short-lived signed payload for direct browser-to-Cloudinary uploads
+// Eliminates Render proxy timeouts / memory spikes on large 3-part room video uploads while keeping API secret server-side
+app.post('/api/cloudinary/sign-upload', requireAuth, (req, res) => {
+  if (!isCloudinaryConfigured) {
+    return res.status(503).json({
+      success: false,
+      code: 'CLOUDINARY_NOT_CONFIGURED',
+      message: 'Cloudinary media storage is not configured on this server.'
+    });
+  }
+
+  try {
+    const rawType = String(req.body?.resourceType || 'video').toLowerCase();
+    const resourceType = rawType === 'image' ? 'image' : 'video';
+    const folder = resourceType === 'image' ? 'unistay_rooms/images' : 'unistay_rooms/videos';
+    const timestamp = Math.floor(Date.now() / 1000);
+
+    const paramsToSign = { folder, timestamp };
+    const signature = cloudinary.utils.api_sign_request(paramsToSign, CLOUDINARY_API_SECRET);
+
+    res.json({
+      success: true,
+      data: {
+        cloudName: CLOUDINARY_CLOUD_NAME,
+        apiKey: CLOUDINARY_API_KEY,
+        timestamp,
+        folder,
+        resourceType,
+        signature,
+        uploadUrl: `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`
+      }
+    });
+  } catch (err) {
+    console.error('[Cloudinary] Failed to sign upload request:', err);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to prepare Cloudinary upload signature.'
+    });
+  }
+});
+
 // POST new listing with 3-part video/image uploads (sleeping, kitchen, washing) -> Cloudinary URLs & public_ids saved in listing_media
 app.post(
   '/api/listings',
   requireAuth,
-  upload.fields([
-    { name: 'video_sleeping', maxCount: 1 },
-    { name: 'video_kitchen', maxCount: 1 },
-    { name: 'video_washing', maxCount: 1 },
-    { name: 'video', maxCount: 1 }, // legacy fallback for sleeping
-    { name: 'image_sleeping', maxCount: 1 },
-    { name: 'image_kitchen', maxCount: 1 },
-    { name: 'image_washing', maxCount: 1 },
-    { name: 'image', maxCount: 1 } // cover image
-  ]),
+  (req, res, next) => {
+    upload.fields([
+      { name: 'video_sleeping', maxCount: 1 },
+      { name: 'video_kitchen', maxCount: 1 },
+      { name: 'video_washing', maxCount: 1 },
+      { name: 'video', maxCount: 1 }, // legacy fallback for sleeping
+      { name: 'image_sleeping', maxCount: 1 },
+      { name: 'image_kitchen', maxCount: 1 },
+      { name: 'image_washing', maxCount: 1 },
+      { name: 'image', maxCount: 1 } // cover image
+    ])(req, res, (err) => {
+      if (err) {
+        console.error('[Multer] Listing upload error:', err.message);
+        const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+        return res.status(status).json({
+          success: false,
+          message: err.code === 'LIMIT_FILE_SIZE'
+            ? 'Video or image file exceeds the upload size limit.'
+            : `Upload error: ${err.message}`
+        });
+      }
+      next();
+    });
+  },
   async (req, res) => {
     try {
       const {
@@ -1984,13 +2042,20 @@ app.post(
         address,
         customCategories,
         videoUrl_sleeping,
+        videoPublicId_sleeping,
         videoUrl_kitchen,
+        videoPublicId_kitchen,
         videoUrl_washing,
+        videoPublicId_washing,
         videoUrl: fallbackVideoUrl,
         imageUrl_sleeping,
+        imagePublicId_sleeping,
         imageUrl_kitchen,
+        imagePublicId_kitchen,
         imageUrl_washing,
+        imagePublicId_washing,
         imageUrl: fallbackImageUrl,
+        imagePublicId: fallbackImagePublicId,
         agentId,
         agentName
       } = req.body || {};
@@ -2024,16 +2089,18 @@ app.post(
         });
       }
 
-      // Upload video sections to Cloudinary and retain only url + publicId
-      const uploadVideoSection = async (file, fallbackUrl, label) => {
+      // Upload video sections to Cloudinary (or accept direct browser-uploaded Cloudinary URL + publicId)
+      const uploadVideoSection = async (file, fallbackUrl, explicitPublicId, label) => {
         if (file) {
-          const uploaded = await uploadFileToCloudinary(file.path, 'video', 'unistay_rooms/videos');
-          if (uploaded?.url) {
-            console.log(`[Cloudinary] ${label} video stored at: ${uploaded.url} (public_id: ${uploaded.publicId})`);
-            return {
-              url: optimizeVideoUrl(uploaded.url),
-              publicId: uploaded.publicId
-            };
+          if (isCloudinaryConfigured) {
+            const uploaded = await uploadFileToCloudinary(file.path, 'video', 'unistay_rooms/videos');
+            if (uploaded?.url) {
+              console.log(`[Cloudinary] ${label} video stored at: ${uploaded.url} (public_id: ${uploaded.publicId})`);
+              return {
+                url: optimizeVideoUrl(uploaded.url),
+                publicId: uploaded.publicId
+              };
+            }
           }
           return {
             url: `/uploads/videos/${file.filename}`,
@@ -2044,20 +2111,22 @@ app.post(
         const parsed = parseCloudinaryUrl(trimmed);
         return {
           url: optimizeVideoUrl(trimmed),
-          publicId: parsed?.publicId || null
+          publicId: (explicitPublicId || '').trim() || parsed?.publicId || null
         };
       };
 
-      // Upload optional image sections (cover, sleeping, kitchen, washing) to Cloudinary and retain url + publicId
-      const uploadImageSection = async (file, fallbackUrl, label) => {
+      // Upload optional image sections (cover, sleeping, kitchen, washing) or accept direct Cloudinary URL + publicId
+      const uploadImageSection = async (file, fallbackUrl, explicitPublicId, label) => {
         if (file) {
-          const uploaded = await uploadFileToCloudinary(file.path, 'image', 'unistay_rooms/images');
-          if (uploaded?.url) {
-            console.log(`[Cloudinary] ${label} photo stored at: ${uploaded.url} (public_id: ${uploaded.publicId})`);
-            return {
-              url: uploaded.url,
-              publicId: uploaded.publicId
-            };
+          if (isCloudinaryConfigured) {
+            const uploaded = await uploadFileToCloudinary(file.path, 'image', 'unistay_rooms/images');
+            if (uploaded?.url) {
+              console.log(`[Cloudinary] ${label} photo stored at: ${uploaded.url} (public_id: ${uploaded.publicId})`);
+              return {
+                url: uploaded.url,
+                publicId: uploaded.publicId
+              };
+            }
           }
           return {
             url: `/uploads/images/${file.filename}`,
@@ -2069,14 +2138,14 @@ app.post(
         const parsed = parseCloudinaryUrl(trimmed);
         return {
           url: trimmed,
-          publicId: parsed?.publicId || null
+          publicId: (explicitPublicId || '').trim() || parsed?.publicId || null
         };
       };
 
       // Upload the 3 video sections sequentially so large video streams don't saturate/reset the connection
-      const sleepingVideo = await uploadVideoSection(sleepingFile, sleepingUrlFallback, 'Sleeping Room');
-      const kitchenVideo = await uploadVideoSection(kitchenFile, kitchenUrlFallback, 'Kitchen');
-      const washingVideo = await uploadVideoSection(washingFile, washingUrlFallback, 'Washing Room');
+      const sleepingVideo = await uploadVideoSection(sleepingFile, sleepingUrlFallback, videoPublicId_sleeping, 'Sleeping Room');
+      const kitchenVideo = await uploadVideoSection(kitchenFile, kitchenUrlFallback, videoPublicId_kitchen, 'Kitchen');
+      const washingVideo = await uploadVideoSection(washingFile, washingUrlFallback, videoPublicId_washing, 'Washing Room');
 
       const [
         coverImage,
@@ -2084,10 +2153,10 @@ app.post(
         kitchenImage,
         washingImage
       ] = await Promise.all([
-        uploadImageSection(req.files?.['image']?.[0], fallbackImageUrl, 'Cover'),
-        uploadImageSection(req.files?.['image_sleeping']?.[0], imageUrl_sleeping, 'Sleeping Room'),
-        uploadImageSection(req.files?.['image_kitchen']?.[0], imageUrl_kitchen, 'Kitchen'),
-        uploadImageSection(req.files?.['image_washing']?.[0], imageUrl_washing, 'Washing Room')
+        uploadImageSection(req.files?.['image']?.[0], fallbackImageUrl, fallbackImagePublicId, 'Cover'),
+        uploadImageSection(req.files?.['image_sleeping']?.[0], imageUrl_sleeping, imagePublicId_sleeping, 'Sleeping Room'),
+        uploadImageSection(req.files?.['image_kitchen']?.[0], imageUrl_kitchen, imagePublicId_kitchen, 'Kitchen'),
+        uploadImageSection(req.files?.['image_washing']?.[0], imageUrl_washing, imagePublicId_washing, 'Washing Room')
       ]);
 
       const mediaEntries = [

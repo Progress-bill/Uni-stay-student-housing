@@ -114,7 +114,7 @@ export default function EditRoomModal({ isOpen, onClose, room, onRoomUpdated, ti
 
       const data = await res.json();
       if (data.success) {
-        setSuccessMsg('Room details updated & synchronized to Cloudinary!');
+        setSuccessMsg('Room details updated successfully!');
         if (onRoomUpdated) {
           onRoomUpdated(data.data);
         }

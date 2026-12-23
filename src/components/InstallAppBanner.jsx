@@ -5,9 +5,9 @@ import { usePwaInstall } from '../hooks/usePwaInstall';
 
 const DISMISS_STORAGE_KEY = 'offcampus_pwa_banner_dismissed';
 
-export default function InstallAppBanner() {
+export default function InstallAppBanner({ isHomePage = false }) {
   const { isAdmin, isAgent } = useAuth();
-  const hasFloatingMapBar = isAdmin || isAgent;
+  const hasFloatingMapBar = !isHomePage && (isAdmin || isAgent);
   const { deferredPrompt, isIos, isDesktop, isInstalled, triggerInstall } = usePwaInstall();
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [isDismissed, setIsDismissed] = useState(() => {
