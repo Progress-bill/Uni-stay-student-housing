@@ -145,8 +145,8 @@ function Navbar({
 
           {/* RIGHT SIDE — Route-Aware Controls */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            {/* About Us — Shown on HomePage and Rooms Explorer */}
-            {!isAboutPage && (
+            {/* About Us — Shown on HomePage only */}
+            {isHomePage && (
               <a
                 href="/about"
                 onClick={(e) => {
@@ -160,14 +160,8 @@ function Navbar({
                 className="inline-flex items-center justify-center gap-1 sm:gap-1.5 h-9 px-2 sm:px-3.5 rounded-full border border-[#EBEBEB] dark:border-[#1E293B] bg-[#FFFFFF] dark:bg-[#141D2F] hover:bg-[#F9FAFB] dark:hover:bg-[#1E293B] text-[#1F2937] dark:text-[#F8FAFC] text-[11px] sm:text-xs lg:text-sm font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <Info className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#00B67A] dark:text-[#34D399] shrink-0" />
-                {isHomePage ? (
-                  <>
-                    <span className="sm:hidden">About</span>
-                    <span className="hidden sm:inline">About Us</span>
-                  </>
-                ) : (
-                  <span className="hidden lg:inline">About Us</span>
-                )}
+                <span className="sm:hidden">About</span>
+                <span className="hidden sm:inline">About Us</span>
               </a>
             )}
 
