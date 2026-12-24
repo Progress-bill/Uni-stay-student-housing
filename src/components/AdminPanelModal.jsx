@@ -72,6 +72,7 @@ export default function AdminPanelModal({
   listings, 
   onUpdateRoomStatus, 
   onRefreshListings,
+  onRoomUpdated,
   onListingDeleted,
   onShowToast
 }) {
@@ -2732,9 +2733,11 @@ export default function AdminPanelModal({
           tier="nested"
           room={editingRoom}
           onClose={() => setEditingRoom(null)}
-          onRoomUpdated={() => {
+          onRoomUpdated={(updatedRoom) => {
             setEditingRoom(null);
-            if (onRefreshListings) {
+            if (onRoomUpdated && updatedRoom) {
+              onRoomUpdated(updatedRoom);
+            } else if (onRefreshListings) {
               onRefreshListings();
             }
           }}

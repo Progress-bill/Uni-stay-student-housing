@@ -147,7 +147,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
     }
   };
 
-  // Handle map click in modal (avoids duplicate reverse-geocode requests if addr was already resolved by MapView)
+  // Handle map click in modal (avoids duplicate reverse-geocode requests if addr is being resolved or already resolved by MapView)
   const handleLocationSelect = (lat, lng, addr) => {
     const rLat = parseFloat(lat.toFixed(5));
     const rLng = parseFloat(lng.toFixed(5));
@@ -155,7 +155,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
     setLongitude(rLng);
     if (addr && typeof addr === 'string') {
       setAddress(addr);
-    } else {
+    } else if (addr === undefined) {
       fetchAddressForCoords(rLat, rLng);
     }
   };

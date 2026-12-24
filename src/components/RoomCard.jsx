@@ -255,20 +255,22 @@ function RoomCard({
                   <span className="truncate">{room.address || 'Student Hub Location'}</span>
                 </span>
                 <button
+                  type="button"
                   onClick={() => onSelectMapPin(room)}
                   className="text-blue-600 hover:text-blue-700 dark:text-[#10B981] dark:hover:text-emerald-300 font-bold text-[9.5px] whitespace-nowrap cursor-pointer shrink-0"
+                  title={canManageListing ? 'Open map & reconfigure GPS pin for this room' : 'Locate room on map'}
                 >
                   Pin Map
                 </button>
               </div>
 
-              {room.latitude && room.longitude && (
+              {Number.isFinite(Number(room.latitude)) && Number.isFinite(Number(room.longitude)) && (
                 <div className="flex items-center justify-between pt-0.5 border-t border-slate-200/50 dark:border-white/[0.08] text-[9px] gap-1">
                   <span className="text-slate-400 font-mono truncate">
-                    {Number(room.latitude).toFixed(4)}, {Number(room.longitude).toFixed(4)}
+                    {Number(room.latitude).toFixed(5)}, {Number(room.longitude).toFixed(5)}
                   </span>
                   <a
-                    href={`https://www.google.com/maps/dir/?api=1&destination=${room.latitude},${room.longitude}`}
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${Number(room.latitude)},${Number(room.longitude)}&travelmode=driving`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-0.5 text-emerald-600 hover:text-emerald-700 dark:text-[#10B981] dark:hover:text-emerald-300 font-bold hover:underline shrink-0 whitespace-nowrap"

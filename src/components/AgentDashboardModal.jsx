@@ -12,7 +12,8 @@ import {
   Building2,
   PlusCircle,
   MapPin,
-  Phone
+  Phone,
+  Edit3
 } from 'lucide-react';
 import ModalPortal from './ModalPortal';
 import CountryPhoneInput from './CountryPhoneInput';
@@ -23,7 +24,8 @@ export default function AgentDashboardModal({
   onClose,
   listings = [],
   onOpenAddModal,
-  onRefreshListings
+  onRefreshListings,
+  onEditRoom
 }) {
   const { user, isAgent, updateSessionCredentials } = useAuth();
   const [activeTab, setActiveTab] = useState('credentials'); // 'credentials' | 'my_rooms'
@@ -410,17 +412,33 @@ export default function AgentDashboardModal({
                               </span>
                             </div>
                           </div>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
-                              status === 'available'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : status === 'reserved'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-800'
-                            }`}
-                          >
-                            {status === 'occupied' ? 'Booked' : status}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {onEditRoom && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onClose();
+                                  onEditRoom(room);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10.5px] font-bold transition-colors cursor-pointer"
+                                title="Edit room details & GPS pin"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                                <span>Edit</span>
+                              </button>
+                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                                status === 'available'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : status === 'reserved'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-rose-100 text-rose-800'
+                              }`}
+                            >
+                              {status === 'occupied' ? 'Booked' : status}
+                            </span>
+                          </div>
                         </div>
                       );
                     })}

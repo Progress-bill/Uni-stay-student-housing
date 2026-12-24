@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, memo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, memo } from 'react';
 import { 
   MapContainer, 
   TileLayer, 
@@ -23,17 +23,35 @@ import {
   Loader2, 
   Compass, 
   CheckCircle2,
-  AlertCircle
+  AlertCircle,
+  Save
 } from 'lucide-react';
 
-// Fly map to new center point
+// Fly map to new center point (only when coordinates actually change)
 function ChangeView({ center, zoom }) {
   const map = useMap();
+  const lat = center?.[0];
+  const lng = center?.[1];
+  const lastCenteredRef = useRef({ lat: null, lng: null, zoom: null });
+
   useEffect(() => {
-    if (center && center[0] && center[1]) {
-      map.flyTo(center, zoom || 14, { duration: 1.2 });
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      const targetZoom = zoom || 15;
+      const prev = lastCenteredRef.current;
+      const moved =
+        prev.lat === null ||
+        prev.lng === null ||
+        Math.abs(prev.lat - lat) > 0.000001 ||
+        Math.abs(prev.lng - lng) > 0.000001 ||
+        prev.zoom !== targetZoom;
+
+      if (moved) {
+        lastCenteredRef.current = { lat, lng, zoom: targetZoom };
+        const effectiveZoom = Math.max(map.getZoom() || targetZoom, targetZoom);
+        map.flyTo([lat, lng], effectiveZoom, { duration: 0.7 });
+      }
     }
-  }, [center, zoom, map]);
+  }, [lat, lng, zoom, map]);
   return null;
 }
 
@@ -133,7 +151,12 @@ function MapView({
   pickerMode = false,
   pickerLocation = null,
   onLocationSelect = null,
-  hideSearchWidget = false
+  hideSearchWidget = false,
+  repinningRoom = null,
+  onStartRepin = null,
+  onCancelRepin = null,
+  onSaveRepin = null,
+  canManageRoom = null
 }) {
   // Live User GPS state
   const [userLocation, setUserLocation] = useState(null);
@@ -149,11 +172,15 @@ function MapView({
     };
   }, []);
 
+  const isRepinning = Boolean(!pickerMode && repinningRoom);
+
   // Custom Dropped Pin state
   const [pinModeActive, setPinModeActive] = useState(pickerMode);
   const [droppedPin, setDroppedPin] = useState(pickerLocation || null);
   const [pinAddress, setPinAddress] = useState('');
   const [fetchingAddress, setFetchingAddress] = useState(false);
+  const [savingRepin, setSavingRepin] = useState(false);
+  const [repinError, setRepinError] = useState('');
 
   // Search Address / Landmark state
   const [searchQuery, setSearchQuery] = useState('');
@@ -167,28 +194,79 @@ function MapView({
   const [routeError, setRouteError] = useState('');
 
   // Default coordinate center (Campus Zone)
-  const defaultCenter = [28.5385, 77.2080];
-  const [mapCenter, setMapCenter] = useState(
-    selectedRoom && selectedRoom.latitude 
-      ? [selectedRoom.latitude, selectedRoom.longitude]
-      : pickerLocation 
-      ? [pickerLocation.lat, pickerLocation.lng]
-      : rooms.length > 0 && rooms[0].latitude
-      ? [rooms[0].latitude, rooms[0].longitude]
-      : defaultCenter
-  );
+  const defaultCenter = [31.2536, 75.7037];
+  const initialLat =
+    selectedRoom && Number.isFinite(Number(selectedRoom.latitude))
+      ? Number(selectedRoom.latitude)
+      : pickerLocation && Number.isFinite(Number(pickerLocation.lat))
+      ? Number(pickerLocation.lat)
+      : rooms.length > 0 && Number.isFinite(Number(rooms[0].latitude))
+      ? Number(rooms[0].latitude)
+      : defaultCenter[0];
+  const initialLng =
+    selectedRoom && Number.isFinite(Number(selectedRoom.longitude))
+      ? Number(selectedRoom.longitude)
+      : pickerLocation && Number.isFinite(Number(pickerLocation.lng))
+      ? Number(pickerLocation.lng)
+      : rooms.length > 0 && Number.isFinite(Number(rooms[0].longitude))
+      ? Number(rooms[0].longitude)
+      : defaultCenter[1];
+
+  const [mapCenter, setMapCenter] = useState([initialLat, initialLng]);
 
   useEffect(() => {
-    if (selectedRoom && selectedRoom.latitude) {
-      setMapCenter([selectedRoom.latitude, selectedRoom.longitude]);
+    if (selectedRoom && Number.isFinite(Number(selectedRoom.latitude)) && Number.isFinite(Number(selectedRoom.longitude))) {
+      setMapCenter([Number(selectedRoom.latitude), Number(selectedRoom.longitude)]);
     }
-  }, [selectedRoom]);
+  }, [selectedRoom?.id, selectedRoom?.latitude, selectedRoom?.longitude]);
 
+  // Clear stale route if selectedRoom's coordinates changed after re-pinning
   useEffect(() => {
-    if (pickerLocation) {
-      setDroppedPin(pickerLocation);
+    if (!activeRoute || !selectedRoom) return;
+    if (
+      activeRoute.roomId === selectedRoom.id &&
+      (Math.abs(activeRoute.destLat - Number(selectedRoom.latitude)) > 0.00001 ||
+        Math.abs(activeRoute.destLng - Number(selectedRoom.longitude)) > 0.00001)
+    ) {
+      setActiveRoute(null);
     }
-  }, [pickerLocation]);
+  }, [activeRoute, selectedRoom?.id, selectedRoom?.latitude, selectedRoom?.longitude]);
+
+  // Sync pickerLocation changes (e.g. Quick Set, Locate on Map, Use My GPS, or manual Lat/Lng edit)
+  useEffect(() => {
+    if (!pickerMode || !pickerLocation) return;
+    const nextLat = parseFloat(pickerLocation.lat);
+    const nextLng = parseFloat(pickerLocation.lng);
+    if (Number.isFinite(nextLat) && Number.isFinite(nextLng)) {
+      setDroppedPin((prev) => {
+        if (prev && Math.abs(prev.lat - nextLat) < 0.000001 && Math.abs(prev.lng - nextLng) < 0.000001) {
+          return prev;
+        }
+        return { lat: nextLat, lng: nextLng };
+      });
+      setMapCenter([nextLat, nextLng]);
+    }
+  }, [pickerMode, pickerLocation?.lat, pickerLocation?.lng]);
+
+  // Sync repinningRoom mode when Admin/Agent clicks "Pin Map" on a RoomCard or "Re-pin GPS" on a marker popup
+  useEffect(() => {
+    if (pickerMode) return;
+    if (repinningRoom) {
+      const rLat = Number.isFinite(Number(repinningRoom.latitude)) ? Number(repinningRoom.latitude) : defaultCenter[0];
+      const rLng = Number.isFinite(Number(repinningRoom.longitude)) ? Number(repinningRoom.longitude) : defaultCenter[1];
+      setPinModeActive(true);
+      setDroppedPin({ lat: rLat, lng: rLng });
+      setPinAddress(repinningRoom.address || '');
+      setMapCenter([rLat, rLng]);
+      setRepinError('');
+      setActiveRoute(null);
+    } else {
+      setPinModeActive(false);
+      setDroppedPin(null);
+      setPinAddress('');
+      setRepinError('');
+    }
+  }, [pickerMode, repinningRoom?.id]);
 
   // Connect to Live GPS Location
   const handleConnectGPS = () => {
@@ -213,6 +291,15 @@ function MapView({
         setGpsStatusMsg(`Live GPS Connected (±${coords.accuracy}m)`);
         if (gpsStatusTimerRef.current) clearTimeout(gpsStatusTimerRef.current);
         gpsStatusTimerRef.current = setTimeout(() => setGpsStatusMsg(''), 4000);
+
+        // If actively pinning a room (pickerMode or direct room repinning), also drop pin at live GPS
+        if (pickerMode || isRepinning) {
+          setDroppedPin({ lat: coords.lat, lng: coords.lng });
+          if (onLocationSelect) {
+            onLocationSelect(coords.lat, coords.lng, null);
+          }
+          reverseGeocode(coords.lat, coords.lng);
+        }
       },
       (err) => {
         console.warn('GPS Error:', err);
@@ -264,14 +351,55 @@ function MapView({
     }
   };
 
-  // Handle map click to pin
+  // Handle map click or pin drag to reconfigure GPS coordinates
   const handleMapPin = (lat, lng) => {
     const newCoords = {
       lat: parseFloat(lat.toFixed(5)),
       lng: parseFloat(lng.toFixed(5))
     };
     setDroppedPin(newCoords);
+    setRepinError('');
+    // Notify parent immediately with coordinates so Save & Sync never misses a quick click before reverse geocode returns
+    if (onLocationSelect) {
+      onLocationSelect(newCoords.lat, newCoords.lng, null);
+    }
     reverseGeocode(newCoords.lat, newCoords.lng);
+  };
+
+  // Draggable marker handlers for dropped pin
+  const droppedPinEventHandlers = useMemo(
+    () => ({
+      dragend(e) {
+        const marker = e.target;
+        if (marker && typeof marker.getLatLng === 'function') {
+          const pos = marker.getLatLng();
+          handleMapPin(pos.lat, pos.lng);
+        }
+      }
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onLocationSelect]
+  );
+
+  // Save & Sync direct room re-pin to database
+  const handleConfirmRepinSave = async () => {
+    if (!repinningRoom || !droppedPin || !onSaveRepin || savingRepin) return;
+    setSavingRepin(true);
+    setRepinError('');
+    try {
+      const result = await onSaveRepin(repinningRoom, {
+        latitude: droppedPin.lat,
+        longitude: droppedPin.lng,
+        address: pinAddress.trim() || repinningRoom.address || ''
+      });
+      if (result && result.success === false) {
+        setRepinError(result.message || 'Could not save pinned location.');
+      }
+    } catch (err) {
+      setRepinError(err?.message || 'Error syncing pinned location to database.');
+    } finally {
+      setSavingRepin(false);
+    }
   };
 
   // Select place from search suggestions
@@ -342,7 +470,7 @@ function MapView({
   };
 
   // Get Turn-by-turn Navigation & Driving Directions (OSRM API)
-  const handleGetDirections = async (destLat, destLng, destTitle = 'Pinned Location') => {
+  const handleGetDirections = async (destLat, destLng, destTitle = 'Pinned Location', roomId = null) => {
     setLoadingRoute(true);
     setRouteError('');
 
@@ -365,7 +493,7 @@ function MapView({
       } catch (err) {
         setLoadingRoute(false);
         // Direct fallback: launch Google Maps directions URL with destination
-        window.open(`https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}`, '_blank');
+        window.open(`https://www.google.com/maps/dir/?api=1&destination=${destLat},${destLng}&travelmode=driving`, '_blank');
         return;
       }
     }
@@ -383,6 +511,7 @@ function MapView({
         const durationMin = Math.round(route.duration / 60);
 
         setActiveRoute({
+          roomId,
           coordinates: latLngs,
           distanceKm,
           durationMin,
@@ -396,6 +525,7 @@ function MapView({
         // Fallback to straight line connection
         const dist = calculateGeodesicDistance(origin.lat, origin.lng, destLat, destLng);
         setActiveRoute({
+          roomId,
           coordinates: [[origin.lat, origin.lng], [destLat, destLng]],
           distanceKm: dist.toFixed(1),
           durationMin: Math.round(dist * 2),
@@ -410,6 +540,7 @@ function MapView({
       console.warn('Routing error, falling back to geodesic path:', err);
       const dist = calculateGeodesicDistance(origin.lat, origin.lng, destLat, destLng);
       setActiveRoute({
+        roomId,
         coordinates: [[origin.lat, origin.lng], [destLat, destLng]],
         distanceKm: dist.toFixed(1),
         durationMin: Math.round(dist * 2),
@@ -437,8 +568,8 @@ function MapView({
       {/* Top Map Action Bar (Centered Search Bar, Right-Aligned GPS & Pin Controls) */}
       <div className="absolute top-3 left-3 right-3 z-[1000] flex flex-col md:flex-row items-center md:justify-end gap-2 pointer-events-none">
         
-        {/* Center: Place Search Bar (Properly centered in Map View; hidden on Split Map for Admin/Agent) */}
-        {!hideSearchWidget && (
+        {/* Center: Place Search Bar (Shown in Map View, Picker Mode, and Room Repin Mode) */}
+        {(!hideSearchWidget || isRepinning) && (
           <div 
             role="search"
             className="pointer-events-auto relative flex flex-col w-[calc(100%-5.5rem)] max-w-xs md:max-w-[270px] lg:max-w-sm md:absolute md:left-1/2 md:-translate-x-1/2 md:top-0"
@@ -539,16 +670,38 @@ function MapView({
           {!pickerMode && (
             <button
               type="button"
-              onClick={() => setPinModeActive(!pinModeActive)}
+              onClick={() => {
+                if (isRepinning && onCancelRepin) {
+                  onCancelRepin();
+                } else if (!pinModeActive && selectedRoom && canManageRoom && canManageRoom(selectedRoom) && onStartRepin) {
+                  onStartRepin(selectedRoom);
+                } else {
+                  setPinModeActive(!pinModeActive);
+                }
+              }}
               className={`inline-flex items-center gap-1 px-3 py-2 rounded-2xl text-xs font-bold shadow-md transition-all cursor-pointer ${
-                pinModeActive 
+                isRepinning || pinModeActive 
                   ? 'bg-red-600 text-white shadow-red-500/30' 
                   : 'bg-white/95 hover:bg-white text-slate-700 border border-slate-200/90'
               }`}
-              title="Click on the map to pin any location"
+              title={
+                isRepinning
+                  ? 'Exit room GPS re-pin mode'
+                  : selectedRoom && canManageRoom && canManageRoom(selectedRoom)
+                  ? `Re-pin GPS location for ${selectedRoom.title}`
+                  : 'Click on the map to pin any location'
+              }
             >
               <MapPin className="w-3.5 h-3.5" />
-              <span>{pinModeActive ? 'Pinning Active' : 'Pin Location'}</span>
+              <span>
+                {isRepinning
+                  ? 'Cancel Pin'
+                  : pinModeActive
+                  ? 'Pinning Active'
+                  : selectedRoom && canManageRoom && canManageRoom(selectedRoom)
+                  ? 'Re-pin Room'
+                  : 'Pin Location'}
+              </span>
             </button>
           )}
 
@@ -562,8 +715,96 @@ function MapView({
         </div>
       )}
 
+      {/* Direct Room GPS Re-Pin Save & Sync Bar */}
+      {isRepinning && droppedPin && (
+        <div className="absolute bottom-3 inset-x-3 z-[1000] bg-slate-950/95 text-white p-3 sm:p-3.5 rounded-2xl shadow-2xl border border-emerald-500/50 backdrop-blur-md space-y-2.5 animate-in slide-in-from-bottom duration-200">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-400/40 text-[10px] font-extrabold uppercase tracking-wider">
+                  <MapPin className="w-3 h-3" /> Pinning Room GPS
+                </span>
+                <span className="text-xs font-black text-white truncate">{repinningRoom.title}</span>
+              </div>
+              <p className="text-[11px] text-slate-300 mt-0.5">
+                Click anywhere on the map or drag the red pin, then click <strong className="text-emerald-300">Save &amp; Sync</strong>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onCancelRepin && onCancelRepin()}
+              disabled={savingRepin}
+              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer shrink-0 disabled:opacity-40"
+              title="Cancel re-pinning"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+            <div className="sm:col-span-7 flex flex-col gap-1">
+              <input
+                type="text"
+                value={pinAddress}
+                onChange={(e) => setPinAddress(e.target.value)}
+                placeholder={fetchingAddress ? 'Resolving street address...' : 'Street address / landmark'}
+                className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder:text-slate-400 outline-none focus:border-emerald-400"
+              />
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-mono text-slate-400">
+                <span>
+                  New GPS: <strong className="text-emerald-300">{droppedPin.lat.toFixed(5)}, {droppedPin.lng.toFixed(5)}</strong>
+                </span>
+                {fetchingAddress && (
+                  <span className="inline-flex items-center gap-1 text-sky-300">
+                    <Loader2 className="w-2.5 h-2.5 animate-spin" /> Looking up address...
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="sm:col-span-5 flex items-center justify-end gap-1.5">
+              <a
+                href={getGoogleMapsDirectionsUrl(droppedPin.lat, droppedPin.lng, userLocation?.lat, userLocation?.lng)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-[11px] font-bold transition-colors shrink-0"
+                title="Preview Google Maps Directions to this newly pinned location"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Directions</span>
+              </a>
+              <button
+                type="button"
+                onClick={handleConfirmRepinSave}
+                disabled={savingRepin}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-md shadow-emerald-600/30 transition-all cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                {savingRepin ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Syncing...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save &amp; Sync</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {repinError && (
+            <div className="flex items-center gap-1.5 text-[11px] text-rose-300 bg-rose-950/60 border border-rose-500/40 px-2.5 py-1.5 rounded-lg">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>{repinError}</span>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Turn-by-Turn Route Navigation HUD Bar (when route active) */}
-      {activeRoute && (
+      {activeRoute && !isRepinning && (
         <div className="absolute bottom-4 inset-x-4 z-[1000] bg-slate-950/95 text-white p-3 sm:p-4 rounded-3xl shadow-2xl border border-blue-500/50 backdrop-blur-md animate-in slide-in-from-bottom duration-300">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             
@@ -628,7 +869,7 @@ function MapView({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
-        <ChangeView center={mapCenter} zoom={selectedRoom ? 15 : 13} />
+        <ChangeView center={mapCenter} zoom={pickerMode || isRepinning ? 15 : selectedRoom ? 15 : 13} />
         {activeRoute && <RouteFitBounds coordinates={activeRoute.coordinates} />}
 
         {/* Map Click Handler for Pinning */}
@@ -671,20 +912,22 @@ function MapView({
           </>
         )}
 
-        {/* 2. Custom Dropped Pin Marker */}
+        {/* 2. Custom Dropped Pin Marker (Draggable for exact building placement) */}
         {droppedPin && (
           <Marker
             position={[droppedPin.lat, droppedPin.lng]}
             icon={createCustomPinIcon()}
+            draggable={pickerMode || isRepinning || pinModeActive}
+            eventHandlers={droppedPinEventHandlers}
           >
             <Popup>
               <div className="p-1.5 space-y-2 text-xs min-w-[200px]">
                 <div className="font-bold text-red-700 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5" /> Pinned Location
+                  <MapPin className="w-3.5 h-3.5" /> {isRepinning ? `New Pin: ${repinningRoom.title}` : 'Pinned Location'}
                 </div>
 
                 <p className="text-slate-800 text-[11px] font-medium leading-snug">
-                  {fetchingAddress ? 'Looking up street address...' : (pinAddress || 'GPS Location Pin')}
+                  {fetchingAddress ? 'Looking up street address...' : (pinAddress || 'GPS Location Pin (drag pin or click map to adjust)')}
                 </p>
 
                 <div className="font-mono text-[10px] text-slate-500 bg-slate-50 p-1 rounded border border-slate-200">
@@ -694,7 +937,7 @@ function MapView({
                 <div className="pt-1 flex flex-col gap-1.5">
                   <button
                     type="button"
-                    onClick={() => handleGetDirections(droppedPin.lat, droppedPin.lng, pinAddress || 'Pinned Location')}
+                    onClick={() => handleGetDirections(droppedPin.lat, droppedPin.lng, isRepinning ? repinningRoom.title : (pinAddress || 'Pinned Location'))}
                     disabled={loadingRoute}
                     className="w-full py-1.5 px-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer transition-all disabled:opacity-50"
                   >
@@ -733,13 +976,18 @@ function MapView({
 
         {/* 4. Room Listing Pins */}
         {!pickerMode && rooms.map((room) => {
-          if (!room.latitude || !room.longitude) return null;
+          const lat = Number(room.latitude);
+          const lng = Number(room.longitude);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+          // While re-pinning this specific room, the draggable red pin represents its live position
+          if (repinningRoom && repinningRoom.id === room.id) return null;
           const isSelected = selectedRoom?.id === room.id;
+          const canRepinThisRoom = Boolean(canManageRoom && canManageRoom(room) && onStartRepin);
 
           return (
             <Marker
-              key={room.id}
-              position={[room.latitude, room.longitude]}
+              key={`${room.id}-${lat}-${lng}`}
+              position={[lat, lng]}
               icon={createPriceIcon(room.rentAmount, room.priceGroup, isSelected)}
               eventHandlers={{
                 click: () => onSelectRoom && onSelectRoom(room)
@@ -758,14 +1006,17 @@ function MapView({
                     {room.title}
                   </h4>
                   {room.address && (
-                    <p className="text-[10px] text-slate-500 truncate mb-1.5 flex items-center gap-0.5">
+                    <p className="text-[10px] text-slate-500 truncate mb-1 flex items-center gap-0.5">
                       <MapPin className="w-3 h-3 text-blue-600 shrink-0" /> {room.address}
                     </p>
                   )}
+                  <p className="text-[9.5px] font-mono text-slate-400 mb-1.5">
+                    GPS: {lat.toFixed(5)}, {lng.toFixed(5)}
+                  </p>
 
                   <div className="flex items-center justify-between text-xs mb-2 bg-slate-50 p-1.5 rounded-lg border border-slate-200/60">
                     <span className="font-extrabold text-blue-600">
-                      ₹{room.rentAmount.toLocaleString()}/mo
+                      ₹{Number(room.rentAmount).toLocaleString()}/mo
                     </span>
                     <span className="text-[10px] font-semibold text-amber-800 bg-amber-100/80 px-1 py-0.5 rounded">
                       ⚡ ₹{room.electricityPerUnit}/unit
@@ -773,10 +1024,10 @@ function MapView({
                   </div>
 
                   {/* Directions & Navigation Action Button */}
-                  <div className="mb-2">
+                  <div className="mb-1.5">
                     <button
                       type="button"
-                      onClick={() => handleGetDirections(room.latitude, room.longitude, room.title)}
+                      onClick={() => handleGetDirections(lat, lng, room.title, room.id)}
                       disabled={loadingRoute}
                       className="w-full py-1.5 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 shadow-xs cursor-pointer transition-all disabled:opacity-50"
                     >
@@ -784,6 +1035,19 @@ function MapView({
                       <span>{loadingRoute ? 'Calculating Route...' : 'Get Directions from My GPS'}</span>
                     </button>
                   </div>
+
+                  {canRepinThisRoom && (
+                    <div className="mb-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onStartRepin(room)}
+                        className="w-full py-1.5 px-2 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer transition-all"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>Re-pin Room GPS Location</span>
+                      </button>
+                    </div>
+                  )}
 
                   <div className="flex items-center gap-1.5">
                     {room.videoUrl && (
@@ -795,7 +1059,7 @@ function MapView({
                       </button>
                     )}
                     <a
-                      href={getGoogleMapsDirectionsUrl(room.latitude, room.longitude, userLocation?.lat, userLocation?.lng)}
+                      href={getGoogleMapsDirectionsUrl(lat, lng, userLocation?.lat, userLocation?.lng)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold py-1 px-2 rounded-md flex items-center justify-center gap-1 cursor-pointer"
@@ -813,7 +1077,7 @@ function MapView({
       </MapContainer>
 
       {/* Floating Bottom Status Pill */}
-      {!pickerMode && (
+      {!pickerMode && !isRepinning && (
         <div className="absolute bottom-3 left-3 z-[900] bg-white/90 backdrop-blur-md px-3 py-1 rounded-xl border border-slate-200/90 shadow-sm flex items-center gap-2 text-[11px] text-slate-600">
           <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
           <span>{rooms.length} Verified Houses Pinned</span>
@@ -822,6 +1086,13 @@ function MapView({
               Click map to drop pin
             </span>
           )}
+        </div>
+      )}
+
+      {pickerMode && (
+        <div className="absolute bottom-2.5 left-2.5 z-[900] bg-slate-900/85 text-white backdrop-blur-md px-2.5 py-1 rounded-lg border border-white/15 shadow-sm flex items-center gap-1.5 text-[10.5px] font-semibold pointer-events-none">
+          <MapPin className="w-3 h-3 text-red-400 shrink-0" />
+          <span>Click map or drag red pin to set room GPS</span>
         </div>
       )}
 

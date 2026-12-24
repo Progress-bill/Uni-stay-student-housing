@@ -1763,6 +1763,9 @@ app.get('/api/listings/:id', async (req, res) => {
 
 // PATCH /api/listings/:id/status
 app.patch('/api/listings/:id/status', requireAuth, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
   try {
     const { id } = req.params;
     const { status } = req.body || {};
@@ -1779,7 +1782,7 @@ app.patch('/api/listings/:id/status', requireAuth, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Room listing not found' });
     }
 
-    if (req.user.role !== 'admin' && existing.agentId !== req.user.id && !isPhoneMatch(existing.agentPhone, req.user.phone)) {
+    if (!isAdminRole(req.user.role) && existing.agentId !== req.user.id && !isPhoneMatch(existing.agentPhone, req.user.phone)) {
       return res.status(403).json({
         success: false,
         code: 'FORBIDDEN',
@@ -1797,19 +1800,33 @@ app.patch('/api/listings/:id/status', requireAuth, async (req, res) => {
       [id, status]
     );
 
-    const updated = await getListingById(id);
+    const [updated, usersList, pendingDelRes] = await Promise.all([
+      getListingById(id),
+      getAllUsers(),
+      pool.query(
+        `SELECT 1 FROM delete_requests WHERE status = 'pending' AND listing_id = $1 LIMIT 1`,
+        [id]
+      )
+    ]);
+
     res.json({
       success: true,
       message: `Room status updated to ${status}`,
-      data: updated
+      data: {
+        ...enrichListingUploader(updated, usersList),
+        hasPendingDeleteRequest: pendingDelRes.rows.length > 0
+      }
     });
   } catch (err) {
     res.status(500).json({ success: false, message: 'Error updating room status', error: err.message });
   }
 });
 
-// PUT /api/listings/:id
-app.put('/api/listings/:id', requireAuth, async (req, res) => {
+// Shared handler for PUT & PATCH /api/listings/:id — updates listing details & GPS pin in Neon Postgres
+const handleUpdateListing = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
   try {
     const { id } = req.params;
     const current = await getListingById(id);
@@ -1818,7 +1835,7 @@ app.put('/api/listings/:id', requireAuth, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Room listing not found' });
     }
 
-    if (req.user.role !== 'admin' && current.agentId !== req.user.id && !isPhoneMatch(current.agentPhone, req.user.phone)) {
+    if (!isAdminRole(req.user.role) && current.agentId !== req.user.id && !isPhoneMatch(current.agentPhone, req.user.phone)) {
       return res.status(403).json({
         success: false,
         code: 'FORBIDDEN',
@@ -1863,15 +1880,22 @@ app.put('/api/listings/:id', requireAuth, async (req, res) => {
     let nextAddress = current.address;
     let nextCategories = current.customCategories || [];
 
-    if (title !== undefined) nextTitle = String(title).trim() || current.title;
+    if (title !== undefined) {
+      const trimmedTitle = String(title).trim();
+      if (!trimmedTitle) {
+        return res.status(400).json({ success: false, message: 'Room title cannot be empty.' });
+      }
+      nextTitle = trimmedTitle;
+    }
     if (description !== undefined) nextDescription = String(description).trim();
     if (rentAmount !== undefined) {
       const parsedRent = Number(rentAmount);
-      if (!isNaN(parsedRent) && parsedRent > 0) {
-        nextRent = parsedRent;
-        if (!priceGroup || priceGroup === 'budget') {
-          nextPriceGroup = parsedRent <= 8000 ? 'standard' : 'premium';
-        }
+      if (!Number.isFinite(parsedRent) || parsedRent <= 0) {
+        return res.status(400).json({ success: false, message: 'Monthly rent must be a valid positive number.' });
+      }
+      nextRent = parsedRent;
+      if (!priceGroup || priceGroup === 'budget' || priceGroup === 'auto') {
+        nextPriceGroup = parsedRent <= 8000 ? 'standard' : 'premium';
       }
     }
     if (priceGroup && ['standard', 'premium'].includes(priceGroup)) {
@@ -1881,11 +1905,19 @@ app.put('/api/listings/:id', requireAuth, async (req, res) => {
     }
     if (electricityPerUnit !== undefined) {
       const parsedElec = parseFloat(electricityPerUnit);
-      if (!isNaN(parsedElec)) nextElec = parsedElec;
+      if (!Number.isFinite(parsedElec) || parsedElec < 0) {
+        return res.status(400).json({ success: false, message: 'Electricity rate must be 0 or greater.' });
+      }
+      nextElec = parsedElec;
     }
-    if (status && ['available', 'occupied', 'reserved'].includes(status)) {
-      nextStatus = status;
-      statusChanged = true;
+    if (status !== undefined) {
+      if (!['available', 'occupied', 'reserved'].includes(status)) {
+        return res.status(400).json({ success: false, message: 'Invalid status. Allowed values: available, occupied, reserved.' });
+      }
+      if (status !== current.status) {
+        nextStatus = status;
+        statusChanged = true;
+      }
     }
     if (landlordAtPG !== undefined) nextLandlordAtPG = landlordAtPG === true || landlordAtPG === 'true';
     if (landlordName !== undefined) nextLandlordName = String(landlordName).trim();
@@ -1893,10 +1925,26 @@ app.put('/api/listings/:id', requireAuth, async (req, res) => {
     if (electricityBackup !== undefined) nextElecBackup = electricityBackup === true || electricityBackup === 'true';
     if (acRoom !== undefined) nextAcRoom = acRoom === true || acRoom === 'true';
     if (waterGeyser !== undefined) nextWaterGeyser = waterGeyser === true || waterGeyser === 'true';
-    if (latitude !== undefined && !isNaN(parseFloat(latitude))) nextLat = parseFloat(latitude);
-    if (longitude !== undefined && !isNaN(parseFloat(longitude))) nextLng = parseFloat(longitude);
+    if (latitude !== undefined) {
+      const parsedLat = parseFloat(latitude);
+      if (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90) {
+        return res.status(400).json({ success: false, message: 'Latitude must be a valid coordinate between -90 and 90.' });
+      }
+      nextLat = parseFloat(parsedLat.toFixed(6));
+    }
+    if (longitude !== undefined) {
+      const parsedLng = parseFloat(longitude);
+      if (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180) {
+        return res.status(400).json({ success: false, message: 'Longitude must be a valid coordinate between -180 and 180.' });
+      }
+      nextLng = parseFloat(parsedLng.toFixed(6));
+    }
     if (address !== undefined) nextAddress = String(address).trim();
-    if (Array.isArray(customCategories)) nextCategories = customCategories;
+    if (Array.isArray(customCategories)) {
+      nextCategories = customCategories.map((c) => String(c).trim()).filter(Boolean);
+    } else if (typeof customCategories === 'string') {
+      nextCategories = customCategories.split(',').map((c) => c.trim()).filter(Boolean);
+    }
 
     await pool.query(
       `UPDATE listings
@@ -1942,17 +1990,32 @@ app.put('/api/listings/:id', requireAuth, async (req, res) => {
       ]
     );
 
-    const updated = await getListingById(id);
+    const [updated, usersList, pendingDelRes] = await Promise.all([
+      getListingById(id),
+      getAllUsers(),
+      pool.query(
+        `SELECT 1 FROM delete_requests WHERE status = 'pending' AND listing_id = $1 LIMIT 1`,
+        [id]
+      )
+    ]);
+
     res.json({
       success: true,
-      message: 'Room details updated successfully',
-      data: updated
+      message: 'Room details updated and synced to database successfully',
+      data: {
+        ...enrichListingUploader(updated, usersList),
+        hasPendingDeleteRequest: pendingDelRes.rows.length > 0
+      }
     });
   } catch (err) {
     console.error('Error updating listing details:', err);
     res.status(500).json({ success: false, message: 'Error updating room details', error: err.message });
   }
-});
+};
+
+// PUT & PATCH /api/listings/:id
+app.put('/api/listings/:id', requireAuth, handleUpdateListing);
+app.patch('/api/listings/:id', requireAuth, handleUpdateListing);
 
 // POST /api/cloudinary/sign-upload — Generate a short-lived signed payload for direct browser-to-Cloudinary uploads
 // Eliminates Render proxy timeouts / memory spikes on large 3-part room video uploads while keeping API secret server-side

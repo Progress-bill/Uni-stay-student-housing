@@ -11,7 +11,7 @@ import PriceTierCarousel from './components/PriceTierCarousel';
 import { PRICE_TIERS } from './constants/priceTiers';
 import { useAuth } from './context/AuthContext';
 import { invalidateListingsCache } from './utils/cacheInvalidation';
-import { getRecentRooms, recordRecentRoom, removeRecentRoom } from './utils/recentRooms';
+import { getRecentRooms, recordRecentRoom, removeRecentRoom, updateRecentRoom } from './utils/recentRooms';
 import { 
   AlertCircle, 
   RefreshCw, 
@@ -226,6 +226,7 @@ export default function App() {
   const [roomPendingDelete, setRoomPendingDelete] = useState(null);
   const [isDeletingListing, setIsDeletingListing] = useState(false);
   const [roomToEdit, setRoomToEdit] = useState(null);
+  const [repinningRoom, setRepinningRoom] = useState(null);
   const [toast, setToast] = useState(null); // { type: 'success' | 'error', title: string, message: string }
 
   const showToast = useCallback((nextToast) => {
@@ -238,10 +239,72 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // Handle room update from Edit modal
-  const handleRoomUpdated = (updatedRoom) => {
-    setListings(prev => prev.map(l => l.id === updatedRoom.id ? updatedRoom : l));
-  };
+  // Check if current authenticated user can edit / re-pin a given room listing
+  const canManageRoom = useCallback(
+    (room) => Boolean(room && (isAdmin || (isAgent && user?.id && room.agentId === user.id))),
+    [isAdmin, isAgent, user?.id]
+  );
+
+  // Handle room update from Edit modal or direct Map GPS Re-pin (syncs all UI state + invalidates caches)
+  const handleRoomUpdated = useCallback(async (updatedRoom, customToastMessage) => {
+    if (!updatedRoom || !updatedRoom.id) return;
+    setListings(prev => prev.map(l => (l.id === updatedRoom.id ? updatedRoom : l)));
+    setSelectedRoom(prev => (prev?.id === updatedRoom.id ? updatedRoom : prev));
+    setActiveVideoRoom(prev => (prev?.id === updatedRoom.id ? updatedRoom : prev));
+    setRepinningRoom(prev => (prev?.id === updatedRoom.id ? null : prev));
+    setRecentRooms(updateRecentRoom(updatedRoom));
+    await invalidateListingsCache();
+    showToast({
+      type: 'success',
+      title: 'Changes Saved & Synced',
+      message:
+        customToastMessage ||
+        `"${updatedRoom.title}" details & GPS coordinates (${Number(updatedRoom.latitude).toFixed(5)}, ${Number(updatedRoom.longitude).toFixed(5)}) synced to Neon Postgres.`
+    });
+  }, [showToast]);
+
+  // Save & Sync directly re-pinned GPS coordinates from MapView to Neon Postgres
+  const handleSaveRoomPin = useCallback(async (room, { latitude, longitude, address }) => {
+    if (!room || !room.id) {
+      return { success: false, message: 'No room selected to pin.' };
+    }
+    try {
+      const res = await fetch(`/api/listings/${room.id}`, {
+        method: 'PUT',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          latitude: Number(latitude),
+          longitude: Number(longitude),
+          address: typeof address === 'string' ? address.trim() : room.address
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.data) {
+        await handleRoomUpdated(
+          data.data,
+          `GPS pin for "${data.data.title}" updated to ${Number(data.data.latitude).toFixed(5)}, ${Number(data.data.longitude).toFixed(5)} and synced to database.`
+        );
+        return { success: true, data: data.data };
+      }
+      const errMsg = data.message || `Failed to save pinned location (HTTP ${res.status}).`;
+      showToast({
+        type: 'error',
+        title: 'Pin Sync Failed',
+        message: errMsg
+      });
+      return { success: false, message: errMsg };
+    } catch (err) {
+      console.error('Error syncing re-pinned room location:', err);
+      const errMsg = 'Could not reach server to save pinned GPS location.';
+      showToast({
+        type: 'error',
+        title: 'Pin Sync Failed',
+        message: errMsg
+      });
+      return { success: false, message: errMsg };
+    }
+  }, [handleRoomUpdated, showToast]);
 
   // Pending agent applications & deletion requests count for Admin badge
   const [pendingAppsCount, setPendingAppsCount] = useState(0);
@@ -254,7 +317,12 @@ export default function App() {
       const res = await fetch('/api/listings', { cache: 'no-store' });
       const data = await res.json();
       if (data.success) {
-        setListings(data.data || []);
+        const freshListings = data.data || [];
+        setListings(freshListings);
+        setSelectedRoom(prev => {
+          if (!prev) return null;
+          return freshListings.find(item => item.id === prev.id) || prev;
+        });
       } else {
         setError(data.message || 'Failed to fetch rooms');
       }
@@ -320,6 +388,7 @@ export default function App() {
     if (!canViewAllRooms) {
       setIsAddModalOpen(false);
       setRoomToEdit(null);
+      setRepinningRoom(null);
       setRoomToDeleteRequest(null);
       setRoomPendingDelete(null);
       setViewMode('grid');
@@ -610,10 +679,20 @@ export default function App() {
       });
       const data = await res.json();
       if (data.success) {
+        const nextRoom = data.data;
         setListings(prev =>
-          prev.map(item => (item.id === roomId ? { ...item, status: newStatus } : item))
+          prev.map(item =>
+            item.id === roomId
+              ? (nextRoom || { ...item, status: newStatus, isBooked: newStatus !== 'available' })
+              : item
+          )
         );
-        setSelectedRoom(prev => (prev?.id === roomId ? { ...prev, status: newStatus } : prev));
+        setSelectedRoom(prev =>
+          prev?.id === roomId
+            ? (nextRoom || { ...prev, status: newStatus, isBooked: newStatus !== 'available' })
+            : prev
+        );
+        await invalidateListingsCache();
       } else {
         alert(data.message || 'Error updating status');
       }
@@ -709,12 +788,27 @@ export default function App() {
     }
   }, [isAdmin]);
 
-  // Handle pin select on map (Admin & House Agent)
+  // Handle pin select on map (Admin & House Agent): opens map & enables direct GPS re-pinning for editable rooms
   const handleSelectMapPin = useCallback((room) => {
     if (!isAdmin && !isAgent) return;
     setSelectedRoom(room);
+    if (canManageRoom(room)) {
+      setRepinningRoom(room);
+    } else {
+      setRepinningRoom(null);
+    }
     setViewMode(prev => (prev === 'grid' ? 'split' : prev));
-  }, [isAdmin, isAgent]);
+  }, [isAdmin, isAgent, canManageRoom]);
+
+  const handleStartRepin = useCallback((room) => {
+    if (!canManageRoom(room)) return;
+    setSelectedRoom(room);
+    setRepinningRoom(room);
+  }, [canManageRoom]);
+
+  const handleCancelRepin = useCallback(() => {
+    setRepinningRoom(null);
+  }, []);
 
   // Stable modal openers/closers so background memoized chrome (Navbar, FilterBar, MapView, FloatingAgentWidget) never re-renders unnecessarily
   const handleOpenAddModal = useCallback(() => {
@@ -1034,6 +1128,11 @@ export default function App() {
                   onSelectRoom={setSelectedRoom}
                   onWatchVideo={handleWatchVideo}
                   hideSearchWidget={isAdmin || isAgent}
+                  repinningRoom={repinningRoom}
+                  onStartRepin={handleStartRepin}
+                  onCancelRepin={handleCancelRepin}
+                  onSaveRepin={handleSaveRoomPin}
+                  canManageRoom={canManageRoom}
                 />
               </Suspense>
             </div>
@@ -1056,6 +1155,11 @@ export default function App() {
                 selectedRoom={selectedRoom}
                 onSelectRoom={setSelectedRoom}
                 onWatchVideo={handleWatchVideo}
+                repinningRoom={repinningRoom}
+                onStartRepin={handleStartRepin}
+                onCancelRepin={handleCancelRepin}
+                onSaveRepin={handleSaveRoomPin}
+                canManageRoom={canManageRoom}
               />
             </Suspense>
           </div>
@@ -1124,6 +1228,7 @@ export default function App() {
             listings={listings}
             onUpdateRoomStatus={handleUpdateRoomStatus}
             onRefreshListings={fetchListings}
+            onRoomUpdated={handleRoomUpdated}
             onListingDeleted={handleListingDeletedLocally}
             onShowToast={showToast}
           />
@@ -1138,6 +1243,7 @@ export default function App() {
             listings={listings}
             onOpenAddModal={handleOpenAddModal}
             onRefreshListings={fetchListings}
+            onEditRoom={handleEditRoom}
           />
         )}
 

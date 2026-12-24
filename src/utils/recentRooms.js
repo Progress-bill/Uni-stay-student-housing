@@ -51,3 +51,35 @@ export function removeRecentRoom(roomId) {
   }
   return updated;
 }
+
+export function updateRecentRoom(room) {
+  if (typeof window === 'undefined' || !room || !room.id) return getRecentRooms();
+  const existing = getRecentRooms();
+  const exists = existing.some((item) => item.id === room.id);
+  if (!exists) return existing;
+
+  const updated = existing.map((item) =>
+    item.id === room.id
+      ? {
+          ...item,
+          title: room.title || item.title,
+          address: room.address ?? item.address,
+          rentAmount: Number(room.rentAmount) || item.rentAmount,
+          electricityPerUnit: room.electricityPerUnit ?? item.electricityPerUnit,
+          thumbnail:
+            (Array.isArray(room.images) && room.images[0]) ||
+            room.thumbnail ||
+            item.thumbnail,
+          status: room.status || item.status
+        }
+      : item
+  );
+
+  try {
+    localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(updated));
+  } catch {
+    // ignore
+  }
+
+  return updated;
+}
