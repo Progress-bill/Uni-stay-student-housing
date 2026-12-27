@@ -1,31 +1,45 @@
 // Direct browser-to-Cloudinary signed upload helper
 // Optimized for high-throughput parallel uploads up to 500MB per video section:
-// - Single batched upload signature (video + image) with client-side TTL caching
-// - Adaptive chunking (20MB default / 12MB on slow cellular) cutting HTTP round-trips by >3x
-// - Automatic per-chunk retry with exponential backoff + AbortSignal cancellation
+// - Single batched upload signature (video + image) with clean invalidation on any failure
+// - Adaptive chunking (10MB default / 6MB on slow cellular) with fresh X-Unique-Upload-Id per session
+// - Clean full-session reset on chunk drop or Content-Range conflict (never reuses a conflicted upload ID)
 // - Client-side cover photo resizing/compression (WebP/JPEG) for near-instant image uploads
 // - Byte-weighted parallel progress, live throughput (MB/s), and ETA reporting
 
+import { invalidateListingsCache } from './cacheInvalidation.js';
+
 const MB = 1024 * 1024;
 
-// Cloudinary minimum chunk size is 5MB; 20MB chunks slash round-trips on 100-500MB clips
+// Cloudinary minimum non-final chunk size is 5MB; 10MB balances speed and mobile/Wi-Fi reliability
 const MIN_CLOUDINARY_CHUNK_BYTES = 5 * MB;
-const DEFAULT_CHUNK_SIZE_BYTES = 20 * MB;
-const SLOW_NET_CHUNK_SIZE_BYTES = 12 * MB;
-const SINGLE_UPLOAD_THRESHOLD_BYTES = 24 * MB; // Files <= 24MB upload in one single POST
+const DEFAULT_CHUNK_SIZE_BYTES = 10 * MB;
+const SLOW_NET_CHUNK_SIZE_BYTES = 6 * MB;
+const SINGLE_UPLOAD_THRESHOLD_BYTES = 20 * MB; // Files <= 20MB upload in one single POST
 const MAX_UPLOAD_RETRIES = 3;
 const SIGNATURE_CACHE_TTL_MS = 40 * 60 * 1000; // Cloudinary signatures stay valid for 60 min
 
-export const MAX_VIDEO_SIZE_MB = 500; // Restored 500MB per video section (Sleeping / Kitchen / Washing)
+export const MAX_VIDEO_SIZE_MB = 500; // 500MB per video section (Sleeping / Kitchen / Washing)
 export const MAX_IMAGE_SIZE_MB = 25; // Pre-compression cover photo selection limit
 
 let cachedBatchSignature = null;
 let cachedBatchSignatureAt = 0;
 
+function generateUniqueUploadId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `oc_${crypto.randomUUID().replace(/-/g, '')}`;
+  }
+  return `oc_${Date.now()}_${Math.random().toString(36).slice(2, 12)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function getAdaptiveChunkSize() {
   if (typeof navigator !== 'undefined' && navigator.connection) {
     const { effectiveType, downlink } = navigator.connection;
-    if (effectiveType === '2g' || effectiveType === 'slow-2g' || effectiveType === '3g' || (typeof downlink === 'number' && downlink > 0 && downlink < 3)) {
+    if (
+      effectiveType === '2g' ||
+      effectiveType === 'slow-2g' ||
+      effectiveType === '3g' ||
+      (typeof downlink === 'number' && downlink > 0 && downlink < 3)
+    ) {
       return SLOW_NET_CHUNK_SIZE_BYTES;
     }
   }
@@ -42,8 +56,7 @@ function getAdaptiveConcurrency(fileTasks) {
       maxConcurrency = 2;
     }
   }
-  // If multiple huge (>200MB) videos are selected simultaneously, cap at 2 concurrent video streams
-  // to avoid saturating mobile memory/TCP buffers while still overlapping uploads
+  // If multiple huge (>200MB) videos are selected simultaneously, cap at 2 concurrent streams
   const hugeVideoCount = fileTasks.filter(
     (t) => t.resourceType === 'video' && t.file && t.file.size > 200 * MB
   ).length;
@@ -58,6 +71,16 @@ export function clearCachedUploadSignatures() {
   cachedBatchSignatureAt = 0;
 }
 
+// Clear all client-side upload & API caches so retries after a failure never encounter stale conflicts
+export async function clearAllUploadCaches() {
+  clearCachedUploadSignatures();
+  try {
+    await invalidateListingsCache();
+  } catch {
+    // ignore cache cleanup errors
+  }
+}
+
 export async function requestBatchedUploadSignatures({ forceRefresh = false, signal } = {}) {
   const now = Date.now();
   if (!forceRefresh && cachedBatchSignature && now - cachedBatchSignatureAt < SIGNATURE_CACHE_TTL_MS) {
@@ -67,6 +90,7 @@ export async function requestBatchedUploadSignatures({ forceRefresh = false, sig
   const res = await fetch('/api/cloudinary/sign-upload', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    cache: 'no-store',
     body: JSON.stringify({ resourceType: 'video', batch: true }),
     signal
   });
@@ -80,6 +104,7 @@ export async function requestBatchedUploadSignatures({ forceRefresh = false, sig
   }
 
   if (!res.ok || !data.success || !data.data) {
+    clearCachedUploadSignatures();
     const err = new Error(data.message || `Could not authorize media upload (HTTP ${res.status}).`);
     err.code = data.code || 'SIGN_FAILED';
     err.status = res.status;
@@ -109,6 +134,7 @@ async function requestUploadSignature(resourceType, { forceRefresh = false, sign
   const res = await fetch('/api/cloudinary/sign-upload', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    cache: 'no-store',
     body: JSON.stringify({ resourceType }),
     signal
   });
@@ -122,6 +148,7 @@ async function requestUploadSignature(resourceType, { forceRefresh = false, sign
   }
 
   if (!res.ok || !data.success || !data.data) {
+    clearCachedUploadSignatures();
     const err = new Error(data.message || `Could not authorize media upload (HTTP ${res.status}).`);
     err.code = data.code || 'SIGN_FAILED';
     err.status = res.status;
@@ -136,7 +163,6 @@ export async function optimizeCoverImageFile(file) {
   if (!file || typeof window === 'undefined' || !file.type?.startsWith('image/')) {
     return file;
   }
-  // Skip tiny images or GIFs/SVGs
   if (file.size <= 350 * 1024 || file.type === 'image/gif' || file.type === 'image/svg+xml') {
     return file;
   }
@@ -186,7 +212,6 @@ export async function optimizeCoverImageFile(file) {
     const toBlobAsync = (mime, quality) =>
       new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), mime, quality));
 
-    // Prefer WebP when supported; fall back to JPEG
     let compressedBlob = await toBlobAsync('image/webp', 0.82);
     let outExt = 'webp';
     if (!compressedBlob || compressedBlob.type !== 'image/webp') {
@@ -204,7 +229,6 @@ export async function optimizeCoverImageFile(file) {
       lastModified: file.lastModified
     });
   } catch {
-    // Non-fatal: upload original image if browser canvas decoding fails (e.g. HEIC)
     return file;
   }
 }
@@ -267,16 +291,24 @@ function sendXhrFormData({ url, formData, headers = {}, onProgress, signal }) {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve(parsed);
       } else {
-        if (xhr.status === 401 || xhr.status === 403) {
-          clearCachedUploadSignatures();
-        }
         const rawMsg =
           parsed?.error?.message ||
           parsed?.message ||
           `Cloudinary rejected upload (HTTP ${xhr.status}).`;
+        const isChunkConflict = /content-range|earlier chunk/i.test(rawMsg);
+
+        if (xhr.status === 401 || xhr.status === 403 || isChunkConflict) {
+          clearCachedUploadSignatures();
+        }
+
         const err = new Error(rawMsg);
         err.status = xhr.status;
-        err.retryable = xhr.status === 408 || xhr.status === 429 || xhr.status >= 500;
+        err.isChunkConflict = isChunkConflict;
+        err.retryable =
+          isChunkConflict ||
+          xhr.status === 408 ||
+          xhr.status === 429 ||
+          xhr.status >= 500;
         reject(err);
       }
     };
@@ -295,48 +327,29 @@ function sendXhrFormData({ url, formData, headers = {}, onProgress, signal }) {
       reject(err);
     };
 
-    xhr.timeout = 8 * 60 * 1000; // 8 minutes per chunk/request for slower uplinks
+    xhr.timeout = 8 * 60 * 1000;
     xhr.send(formData);
   });
 }
 
-async function sendWithRetry(requestFn, { signal, maxAttempts = MAX_UPLOAD_RETRIES } = {}) {
-  let lastError = null;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (signal?.aborted) {
-      const abortErr = new Error('Upload cancelled.');
-      abortErr.name = 'AbortError';
-      abortErr.code = 'ABORTED';
-      throw abortErr;
+async function waitBackoff(attempt, signal) {
+  const backoffMs = Math.min(5000, 900 * Math.pow(2, attempt - 1));
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, backoffMs);
+    if (signal) {
+      signal.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(timer);
+          const abortErr = new Error('Upload cancelled.');
+          abortErr.name = 'AbortError';
+          abortErr.code = 'ABORTED';
+          reject(abortErr);
+        },
+        { once: true }
+      );
     }
-
-    try {
-      return await requestFn(attempt);
-    } catch (err) {
-      lastError = err;
-      if (err?.name === 'AbortError' || err?.code === 'ABORTED' || !err?.retryable || attempt >= maxAttempts) {
-        throw err;
-      }
-      const backoffMs = Math.min(6000, 1000 * Math.pow(2, attempt - 1));
-      await new Promise((resolve, reject) => {
-        const timer = setTimeout(resolve, backoffMs);
-        if (signal) {
-          signal.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(timer);
-              const abortErr = new Error('Upload cancelled.');
-              abortErr.name = 'AbortError';
-              abortErr.code = 'ABORTED';
-              reject(abortErr);
-            },
-            { once: true }
-          );
-        }
-      });
-    }
-  }
-  throw lastError;
+  });
 }
 
 export async function uploadMediaDirectToCloudinary(
@@ -357,8 +370,6 @@ export async function uploadMediaDirectToCloudinary(
   const uploadFile = resourceType === 'image' ? await optimizeCoverImageFile(file) : file;
   const effectiveTotalBytes = uploadFile.size;
 
-  const sig = preSigned || (await requestUploadSignature(resourceType, { signal }));
-
   const reportProgress = (loadedBytes) => {
     const clampedLoaded = Math.min(effectiveTotalBytes, Math.max(0, loadedBytes));
     if (onByteProgress) onByteProgress(clampedLoaded, effectiveTotalBytes);
@@ -367,10 +378,19 @@ export async function uploadMediaDirectToCloudinary(
     }
   };
 
-  // Single-request direct upload (images & videos <= 24MB)
+  let sig = preSigned || (await requestUploadSignature(resourceType, { signal }));
+
+  // Single-request direct upload (images & videos <= 20MB)
   if (resourceType !== 'video' || effectiveTotalBytes <= SINGLE_UPLOAD_THRESHOLD_BYTES) {
-    const result = await sendWithRetry(
-      () => {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= MAX_UPLOAD_RETRIES; attempt++) {
+      try {
+        if (attempt > 1) {
+          clearCachedUploadSignatures();
+          sig = await requestUploadSignature(resourceType, { forceRefresh: true, signal });
+          reportProgress(0);
+        }
+
         const fd = new FormData();
         fd.append('file', uploadFile);
         fd.append('api_key', sig.apiKey);
@@ -378,7 +398,7 @@ export async function uploadMediaDirectToCloudinary(
         fd.append('signature', sig.signature);
         fd.append('folder', sig.folder);
 
-        return sendXhrFormData({
+        const result = await sendXhrFormData({
           url: sig.uploadUrl,
           formData: fd,
           signal,
@@ -387,43 +407,70 @@ export async function uploadMediaDirectToCloudinary(
             reportProgress(scaled);
           }
         });
-      },
-      { signal }
-    );
 
-    if (!result?.secure_url) {
-      throw new Error(`${label} upload completed without a valid Cloudinary URL.`);
+        if (!result?.secure_url) {
+          throw new Error(`${label} upload completed without a valid Cloudinary URL.`);
+        }
+
+        reportProgress(effectiveTotalBytes);
+        return {
+          url: result.secure_url,
+          publicId: result.public_id || null
+        };
+      } catch (err) {
+        lastErr = err;
+        clearCachedUploadSignatures();
+        if (err?.name === 'AbortError' || err?.code === 'ABORTED' || !err?.retryable || attempt >= MAX_UPLOAD_RETRIES) {
+          throw err;
+        }
+        await waitBackoff(attempt, signal);
+      }
     }
-
-    reportProgress(effectiveTotalBytes);
-    return {
-      url: result.secure_url,
-      publicId: result.public_id || null
-    };
+    throw lastErr;
   }
 
-  // Chunked direct upload for larger videos (> 24MB, up to 500MB) using adaptive 20MB slices
+  // Chunked direct upload for larger videos (> 20MB, up to 500MB).
+  // IMPORTANT: Never retry a failed chunk with the SAME X-Unique-Upload-Id, because if Cloudinary
+  // received the previous attempt before the response dropped, resending the same Content-Range
+  // triggers "Content-Range conflicts with an earlier chunk of this upload".
+  // Instead, on any chunk failure or conflict, clear signature cache, issue a brand-new
+  // X-Unique-Upload-Id, and restart the chunked session cleanly from byte 0.
   const chunkSizeBytes = getAdaptiveChunkSize();
-  const uniqueUploadId = `oc_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-  let start = 0;
-  let finalResult = null;
+  let lastSessionError = null;
 
-  while (start < effectiveTotalBytes) {
-    let end = Math.min(start + chunkSizeBytes, effectiveTotalBytes);
-    const remainingAfter = effectiveTotalBytes - end;
-    // Merge small final tail (< 5MB) into this chunk so we avoid an extra tiny round-trip
-    // and always respect Cloudinary's 5MB minimum non-final chunk rule
-    if (remainingAfter > 0 && remainingAfter < MIN_CLOUDINARY_CHUNK_BYTES) {
-      end = effectiveTotalBytes;
+  for (let sessionAttempt = 1; sessionAttempt <= MAX_UPLOAD_RETRIES; sessionAttempt++) {
+    if (signal?.aborted) {
+      const abortErr = new Error('Upload cancelled.');
+      abortErr.name = 'AbortError';
+      abortErr.code = 'ABORTED';
+      throw abortErr;
     }
 
-    const chunkStart = start;
-    const chunkEnd = end;
-    const chunkLen = chunkEnd - chunkStart;
-    const chunkBlob = uploadFile.slice(chunkStart, chunkEnd);
+    if (sessionAttempt > 1) {
+      clearCachedUploadSignatures();
+      sig = await requestUploadSignature(resourceType, { forceRefresh: true, signal });
+      reportProgress(0);
+    }
 
-    finalResult = await sendWithRetry(
-      () => {
+    const uniqueUploadId = generateUniqueUploadId();
+    let start = 0;
+    let finalResult = null;
+
+    try {
+      while (start < effectiveTotalBytes) {
+        let end = Math.min(start + chunkSizeBytes, effectiveTotalBytes);
+        const remainingAfter = effectiveTotalBytes - end;
+        // Merge small final tail (< 5MB) into this chunk so we avoid an extra tiny round-trip
+        // and always satisfy Cloudinary's 5MB minimum non-final chunk rule
+        if (remainingAfter > 0 && remainingAfter < MIN_CLOUDINARY_CHUNK_BYTES) {
+          end = effectiveTotalBytes;
+        }
+
+        const chunkStart = start;
+        const chunkEnd = end;
+        const chunkLen = chunkEnd - chunkStart;
+        const chunkBlob = uploadFile.slice(chunkStart, chunkEnd);
+
         const fd = new FormData();
         fd.append('file', chunkBlob, uploadFile.name);
         fd.append('api_key', sig.apiKey);
@@ -431,7 +478,7 @@ export async function uploadMediaDirectToCloudinary(
         fd.append('signature', sig.signature);
         fd.append('folder', sig.folder);
 
-        return sendXhrFormData({
+        finalResult = await sendXhrFormData({
           url: sig.uploadUrl,
           formData: fd,
           signal,
@@ -444,27 +491,42 @@ export async function uploadMediaDirectToCloudinary(
             reportProgress(chunkStart + chunkUploaded);
           }
         });
-      },
-      { signal }
-    );
 
-    start = chunkEnd;
+        start = chunkEnd;
+      }
+
+      if (!finalResult?.secure_url) {
+        throw new Error(`${label} chunked upload finished without a valid Cloudinary URL.`);
+      }
+
+      reportProgress(effectiveTotalBytes);
+      return {
+        url: finalResult.secure_url,
+        publicId: finalResult.public_id || null
+      };
+    } catch (err) {
+      lastSessionError = err;
+      clearCachedUploadSignatures();
+      if (
+        err?.name === 'AbortError' ||
+        err?.code === 'ABORTED' ||
+        !err?.retryable ||
+        sessionAttempt >= MAX_UPLOAD_RETRIES
+      ) {
+        throw err;
+      }
+      // Reset progress and wait before starting a completely fresh chunked upload session
+      reportProgress(0);
+      await waitBackoff(sessionAttempt, signal);
+    }
   }
 
-  if (!finalResult?.secure_url) {
-    throw new Error(`${label} chunked upload finished without a valid Cloudinary URL.`);
-  }
-
-  reportProgress(effectiveTotalBytes);
-  return {
-    url: finalResult.secure_url,
-    publicId: finalResult.public_id || null
-  };
+  throw lastSessionError;
 }
 
 // Parallel multi-file direct-to-Cloudinary upload orchestrator
-// Fetches 1 batched signature, uploads up to 3 streams concurrently, and emits byte-weighted speed/ETA/progress
-export async function uploadMediaBatchDirectToCloudinary(tasks, { onProgress, onFileComplete, signal } = {}) {
+// Always fetches fresh signatures if cache was cleared, uploads concurrently, and clears all caches on any failure
+export async function uploadMediaBatchDirectToCloudinary(tasks, { onProgress, signal } = {}) {
   if (!Array.isArray(tasks) || tasks.length === 0) {
     return {};
   }
@@ -493,14 +555,13 @@ export async function uploadMediaBatchDirectToCloudinary(tasks, { onProgress, on
     }
   }
 
-  // Prepare per-file byte trackers (images may shrink after compression; updated dynamically)
   const fileState = {};
   for (const task of tasks) {
     fileState[task.key] = {
       loaded: 0,
       total: Math.max(task.file.size, 1),
       percent: 0,
-      status: 'queued', // 'queued' | 'uploading' | 'done'
+      status: 'queued',
       label: task.label
     };
   }
@@ -553,7 +614,6 @@ export async function uploadMediaBatchDirectToCloudinary(tasks, { onProgress, on
     });
   };
 
-  // Start smaller cover images first alongside the videos so cover finishes immediately
   const orderedTasks = [...tasks].sort((a, b) => a.file.size - b.file.size);
   const concurrency = Math.min(orderedTasks.length, getAdaptiveConcurrency(orderedTasks));
 
@@ -585,18 +645,18 @@ export async function uploadMediaBatchDirectToCloudinary(tasks, { onProgress, on
         fileState[task.key].percent = 100;
         fileState[task.key].status = 'done';
         results[task.key] = uploaded;
-        if (onFileComplete) onFileComplete(task, uploaded);
         emitAggregatedProgress();
       } catch (err) {
         if (!firstError) {
           const prefixedMsg = err?.message && !err.message.includes(task.label)
             ? `${task.label}: ${err.message}`
             : (err?.message || `${task.label} upload failed.`);
-          const wrappedErr = err instanceof Error ? new Error(prefixedMsg) : new Error(prefixedMsg);
+          const wrappedErr = new Error(prefixedMsg);
           if (err?.code) wrappedErr.code = err.code;
           if (err?.status) wrappedErr.status = err.status;
           firstError = wrappedErr;
           internalAbort.abort();
+          await clearAllUploadCaches();
           throw wrappedErr;
         }
         throw err;
@@ -607,6 +667,9 @@ export async function uploadMediaBatchDirectToCloudinary(tasks, { onProgress, on
   try {
     await Promise.all(Array.from({ length: concurrency }, () => worker()));
     return results;
+  } catch (err) {
+    await clearAllUploadCaches();
+    throw err;
   } finally {
     if (signal) {
       signal.removeEventListener('abort', handleOuterAbort);

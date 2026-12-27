@@ -274,6 +274,39 @@ export const getListingById = async (id) => {
   return assembleListings(listingRes.rows, mediaRes.rows)[0];
 };
 
+// Check whether an identical room (title + rent + address) or already-uploaded sleeping room video is already listed
+export const findDuplicateListing = async ({ title, rentAmount, address, sleepingVideoUrl } = {}) => {
+  const cleanTitle = String(title || '').trim();
+  const cleanAddress = String(address || 'Near Student University Hub').trim();
+  const numericRent = Number(rentAmount);
+  const cleanVideoUrl = String(sleepingVideoUrl || '').trim();
+
+  const { rows } = await pool.query(
+    `SELECT l.id, l.title, 'room' AS match_type
+     FROM listings l
+     WHERE LOWER(TRIM(l.title)) = LOWER($1)
+       AND l.rent_amount = $2
+       AND LOWER(TRIM(l.address)) = LOWER($3)
+     UNION ALL
+     SELECT l.id, l.title, 'video' AS match_type
+     FROM listing_media m
+     JOIN listings l ON l.id = m.listing_id
+     WHERE $4 <> ''
+       AND m.media_kind = 'video'
+       AND m.section = 'sleeping'
+       AND m.url = $4
+     LIMIT 1`,
+    [cleanTitle, Number.isFinite(numericRent) ? numericRent : -1, cleanAddress, cleanVideoUrl]
+  );
+
+  if (!rows[0]) return null;
+  return {
+    id: rows[0].id,
+    title: rows[0].title,
+    matchType: rows[0].match_type
+  };
+};
+
 // Atomic single-batch listing + media creation (1 INSERT listings + 1 UNNEST batch INSERT listing_media, zero post-insert SELECTs)
 export const createListingWithMedia = async (listingValues, mediaEntries = []) => {
   const validMedia = mediaEntries.filter((m) => Boolean(m?.url));

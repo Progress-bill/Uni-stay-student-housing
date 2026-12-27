@@ -27,12 +27,21 @@ import ModalPortal from './ModalPortal';
 import { useAuth } from '../context/AuthContext';
 import {
   uploadMediaBatchDirectToCloudinary,
+  clearAllUploadCaches,
   MAX_VIDEO_SIZE_MB,
   MAX_IMAGE_SIZE_MB
 } from '../utils/cloudinaryUpload';
 
-const getFileFingerprint = (file) =>
-  file ? `${file.name}:${file.size}:${file.lastModified}` : '';
+const normalizeText = (val) => String(val || '').trim().toLowerCase();
+
+const normalizeComparableVideoUrl = (url) => {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.includes('cloudinary.com') && trimmed.includes('/video/upload/') && !trimmed.includes('/ac_none')) {
+    return trimmed.replace('/video/upload/', '/video/upload/ac_none,q_auto/');
+  }
+  return trimmed;
+};
 
 const formatEta = (seconds) => {
   if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return '';
@@ -42,7 +51,7 @@ const formatEta = (seconds) => {
   return `~${mins}m ${secs}s left`;
 };
 
-export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
+export default function AddRoomModal({ isOpen, onClose, onRoomAdded, existingListings = [] }) {
   if (!isOpen) return null;
 
   const { user } = useAuth();
@@ -92,8 +101,6 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
   const [uploadMetrics, setUploadMetrics] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Cache completed direct uploads by file fingerprint so retrying after a transient failure never re-uploads completed clips
-  const uploadedCacheRef = useRef(new Map());
   const uploadAbortRef = useRef(null);
 
   useEffect(() => {
@@ -256,6 +263,42 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
       return;
     }
 
+    // Stop upfront ONLY if this exact room or sleeping room video URL is already listed/uploaded
+    const normalizedTitle = normalizeText(title);
+    const normalizedAddress = normalizeText(address || 'Near Student University Hub');
+    const numericRent = Number(rentAmount);
+    const comparableSleepingUrl = !videoSleepingFile
+      ? normalizeComparableVideoUrl(videoSleepingUrl)
+      : '';
+
+    const duplicateListing = Array.isArray(existingListings)
+      ? existingListings.find((item) => {
+          if (!item) return false;
+          const sameRoom =
+            normalizeText(item.title) === normalizedTitle &&
+            Number(item.rentAmount) === numericRent &&
+            normalizeText(item.address || 'Near Student University Hub') === normalizedAddress;
+          if (sameRoom) return true;
+
+          if (comparableSleepingUrl) {
+            const existingRootUrl = normalizeComparableVideoUrl(
+              item.videoTree?.root?.url || item.videoUrl
+            );
+            if (existingRootUrl && existingRootUrl === comparableSleepingUrl) {
+              return true;
+            }
+          }
+          return false;
+        })
+      : null;
+
+    if (duplicateListing) {
+      setErrorMsg(
+        `This room or video is already listed under "${duplicateListing.title}". Duplicate uploads are blocked.`
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     setErrorMsg('');
     setUploadStatusText('Authorizing parallel upload...');
@@ -266,8 +309,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
     uploadAbortRef.current = abortController;
 
     try {
-      // Upload selected video/image files directly to Cloudinary IN PARALLEL with 20MB chunks
-      // (avoids Render's HTTP proxy timeout & memory limits and cuts upload time by up to 3x).
+      // Upload selected video/image files directly to Cloudinary IN PARALLEL with fresh chunked upload IDs
       const directUploads = {
         sleeping: null,
         kitchen: null,
@@ -293,35 +335,17 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
         }
       }
 
-      // Reuse already-uploaded clips from this modal session if the user is retrying
-      const pendingTasks = [];
-      for (const task of fileTasks) {
-        const fp = getFileFingerprint(task.file);
-        const cached = uploadedCacheRef.current.get(fp);
-        if (cached?.url) {
-          directUploads[task.key] = cached;
-        } else {
-          pendingTasks.push(task);
-        }
-      }
-
       let fallbackToServerMultipart = false;
 
-      if (pendingTasks.length > 0) {
+      if (fileTasks.length > 0) {
         setUploadStatusText(
-          pendingTasks.length > 1
-            ? `Uploading ${pendingTasks.length} media files in parallel...`
-            : `Uploading ${pendingTasks[0].label}...`
+          fileTasks.length > 1
+            ? `Uploading ${fileTasks.length} media files in parallel...`
+            : `Uploading ${fileTasks[0].label}...`
         );
         try {
-          const batchResults = await uploadMediaBatchDirectToCloudinary(pendingTasks, {
+          const batchResults = await uploadMediaBatchDirectToCloudinary(fileTasks, {
             signal: abortController.signal,
-            onFileComplete: (task, uploaded) => {
-              if (uploaded?.url) {
-                directUploads[task.key] = uploaded;
-                uploadedCacheRef.current.set(getFileFingerprint(task.file), uploaded);
-              }
-            },
             onProgress: ({ overallPercent, speedMbps, etaSeconds, perFile }) => {
               // Reserve 0-92% for media upload, 92-100% for Neon Postgres save
               const scaledOverall = Math.min(92, Math.max(2, Math.round(overallPercent * 0.92)));
@@ -329,7 +353,7 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
               setUploadMetrics({ speedMbps, etaSeconds, perFile });
 
               const doneCount = Object.values(perFile).filter((f) => f.status === 'done').length;
-              const totalCount = pendingTasks.length;
+              const totalCount = fileTasks.length;
               const speedPart = speedMbps >= 0.1 ? ` • ${speedMbps.toFixed(1)} MB/s` : '';
               const etaPart = etaSeconds ? ` • ${formatEta(etaSeconds)}` : '';
               setUploadStatusText(
@@ -338,10 +362,9 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
             }
           });
 
-          for (const task of pendingTasks) {
+          for (const task of fileTasks) {
             if (batchResults[task.key]?.url) {
               directUploads[task.key] = batchResults[task.key];
-              uploadedCacheRef.current.set(getFileFingerprint(task.file), batchResults[task.key]);
             }
           }
         } catch (uploadErr) {
@@ -445,15 +468,16 @@ export default function AddRoomModal({ isOpen, onClose, onRoomAdded }) {
 
       if (res.ok && data.success) {
         setUploadPercent(100);
-        uploadedCacheRef.current.clear();
         onRoomAdded(data.data);
         onClose();
       } else {
+        await clearAllUploadCaches();
         setErrorMsg(data.message || `Failed to publish room (HTTP ${res.status}).`);
       }
     } catch (err) {
+      await clearAllUploadCaches();
       if (err?.name === 'AbortError' || err?.code === 'ABORTED') {
-        setErrorMsg('Upload cancelled. Any clips that already finished uploading are cached if you retry.');
+        setErrorMsg('Upload cancelled and upload cache cleared. You can retry cleanly anytime.');
       } else {
         console.error('AddRoomModal upload error:', err);
         setErrorMsg(err?.message || 'Error connecting to server. Please try again.');

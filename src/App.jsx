@@ -1189,6 +1189,7 @@ export default function App() {
             isOpen={isAddModalOpen}
             onClose={handleCloseAddModal}
             onRoomAdded={handleRoomAdded}
+            existingListings={listings}
           />
         )}
 

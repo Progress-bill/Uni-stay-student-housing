@@ -25,6 +25,7 @@ import {
   getAllListings,
   getListingById,
   getListingMediaRows,
+  findDuplicateListing,
   createListingWithMedia
 } from './db/queries.js';
 
@@ -2021,6 +2022,10 @@ app.patch('/api/listings/:id', requireAuth, handleUpdateListing);
 // POST /api/cloudinary/sign-upload — Generate short-lived signed payload(s) for direct browser-to-Cloudinary uploads
 // Returns BOTH video and image signatures in one request to eliminate redundant Render + Neon auth round-trips
 app.post('/api/cloudinary/sign-upload', requireAuth, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
   if (!isCloudinaryConfigured) {
     return res.status(503).json({
       success: false,
@@ -2170,6 +2175,40 @@ app.post(
         });
       }
 
+      const normalizedAddress = (address || 'Near Student University Hub').trim();
+      const rentNum = parseFloat(rentAmount);
+      const normalizedSleepingUrl = sleepingUrlFallback ? optimizeVideoUrl(sleepingUrlFallback.trim()) : '';
+
+      // Only stop listing if an identical room or already-uploaded sleeping video is already listed in Neon Postgres
+      const existingDuplicate = await findDuplicateListing({
+        title: title.trim(),
+        rentAmount: rentNum,
+        address: normalizedAddress,
+        sleepingVideoUrl: normalizedSleepingUrl
+      });
+      if (existingDuplicate) {
+        if (req.files && typeof req.files === 'object') {
+          Object.values(req.files).flat().forEach((f) => {
+            if (f?.path && fs.existsSync(f.path)) {
+              try {
+                fs.unlinkSync(f.path);
+              } catch {
+                // ignore cleanup errors
+              }
+            }
+          });
+        }
+        return res.status(409).json({
+          success: false,
+          code: 'ALREADY_LISTED',
+          existingListingId: existingDuplicate.id,
+          message:
+            existingDuplicate.matchType === 'video'
+              ? `This video is already uploaded and listed under "${existingDuplicate.title}".`
+              : `Room "${existingDuplicate.title}" with the same rent and address is already listed.`
+        });
+      }
+
       // Upload video sections to Cloudinary (or accept direct browser-uploaded Cloudinary URL + publicId)
       const uploadVideoSection = async (file, fallbackUrl, explicitPublicId, label) => {
         if (file) {
@@ -2278,7 +2317,6 @@ app.post(
           .filter(Boolean);
       }
 
-      const rentNum = parseFloat(rentAmount);
       let calculatedPriceGroup = priceGroup;
       if (!calculatedPriceGroup || calculatedPriceGroup === 'auto' || calculatedPriceGroup === 'budget') {
         calculatedPriceGroup = rentNum <= 8000 ? 'standard' : 'premium';
