@@ -24,7 +24,8 @@ import {
   reactivateUserSuspension,
   getAllListings,
   getListingById,
-  getListingMediaRows
+  getListingMediaRows,
+  createListingWithMedia
 } from './db/queries.js';
 
 dotenv.config();
@@ -72,14 +73,14 @@ const uploadFileToCloudinary = async (localFilePath, resourceType = 'image', fol
   const uploadOptions = {
     resource_type: resourceType,
     folder,
-    timeout: 300000
+    timeout: 600000
   };
 
   if (resourceType === 'video') {
     // Do NOT pass synchronous delivery transforms (audio_codec/quality/fetch_format) during upload_large:
     // Cloudinary Free tier rejects synchronous transcoding on larger videos, and optimizeVideoUrl()
     // already applies /ac_none,q_auto/ cleanly at delivery time.
-    uploadOptions.chunk_size = 6000000; // 6MB chunks for reliable large video uploads
+    uploadOptions.chunk_size = 20 * 1024 * 1024; // 20MB chunks cut round-trips by >3x on large videos
   }
 
   const maxAttempts = 3;
@@ -2017,8 +2018,8 @@ const handleUpdateListing = async (req, res) => {
 app.put('/api/listings/:id', requireAuth, handleUpdateListing);
 app.patch('/api/listings/:id', requireAuth, handleUpdateListing);
 
-// POST /api/cloudinary/sign-upload — Generate a short-lived signed payload for direct browser-to-Cloudinary uploads
-// Eliminates Render proxy timeouts / memory spikes on large 3-part room video uploads while keeping API secret server-side
+// POST /api/cloudinary/sign-upload — Generate short-lived signed payload(s) for direct browser-to-Cloudinary uploads
+// Returns BOTH video and image signatures in one request to eliminate redundant Render + Neon auth round-trips
 app.post('/api/cloudinary/sign-upload', requireAuth, (req, res) => {
   if (!isCloudinaryConfigured) {
     return res.status(503).json({
@@ -2031,22 +2032,34 @@ app.post('/api/cloudinary/sign-upload', requireAuth, (req, res) => {
   try {
     const rawType = String(req.body?.resourceType || 'video').toLowerCase();
     const resourceType = rawType === 'image' ? 'image' : 'video';
-    const folder = resourceType === 'image' ? 'unistay_rooms/images' : 'unistay_rooms/videos';
     const timestamp = Math.floor(Date.now() / 1000);
 
-    const paramsToSign = { folder, timestamp };
-    const signature = cloudinary.utils.api_sign_request(paramsToSign, CLOUDINARY_API_SECRET);
-
-    res.json({
-      success: true,
-      data: {
+    const buildSignedEntry = (type) => {
+      const folder = type === 'image' ? 'unistay_rooms/images' : 'unistay_rooms/videos';
+      const signature = cloudinary.utils.api_sign_request({ folder, timestamp }, CLOUDINARY_API_SECRET);
+      return {
         cloudName: CLOUDINARY_CLOUD_NAME,
         apiKey: CLOUDINARY_API_KEY,
         timestamp,
         folder,
-        resourceType,
+        resourceType: type,
         signature,
-        uploadUrl: `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`
+        uploadUrl: `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${type}/upload`
+      };
+    };
+
+    const videoSig = buildSignedEntry('video');
+    const imageSig = buildSignedEntry('image');
+    const primarySig = resourceType === 'image' ? imageSig : videoSig;
+
+    res.json({
+      success: true,
+      data: {
+        ...primarySig,
+        signatures: {
+          video: videoSig,
+          image: imageSig
+        }
       }
     });
   } catch (err) {
@@ -2063,6 +2076,10 @@ app.post(
   '/api/listings',
   requireAuth,
   (req, res, next) => {
+    // JSON fast-path: skip Multer completely when media was already uploaded directly to Cloudinary
+    if (!req.is('multipart/form-data')) {
+      return next();
+    }
     upload.fields([
       { name: 'video_sleeping', maxCount: 1 },
       { name: 'video_kitchen', maxCount: 1 },
@@ -2079,7 +2096,7 @@ app.post(
         return res.status(status).json({
           success: false,
           message: err.code === 'LIMIT_FILE_SIZE'
-            ? 'Video or image file exceeds the upload size limit.'
+            ? 'Video or image file exceeds the 500MB per-file upload size limit.'
             : `Upload error: ${err.message}`
         });
       }
@@ -2206,17 +2223,19 @@ app.post(
         };
       };
 
-      // Upload the 3 video sections sequentially so large video streams don't saturate/reset the connection
-      const sleepingVideo = await uploadVideoSection(sleepingFile, sleepingUrlFallback, videoPublicId_sleeping, 'Sleeping Room');
-      const kitchenVideo = await uploadVideoSection(kitchenFile, kitchenUrlFallback, videoPublicId_kitchen, 'Kitchen');
-      const washingVideo = await uploadVideoSection(washingFile, washingUrlFallback, videoPublicId_washing, 'Washing Room');
-
+      // Upload the 3 video sections and optional images in parallel (no-op instant return for direct-uploaded Cloudinary URLs)
       const [
+        sleepingVideo,
+        kitchenVideo,
+        washingVideo,
         coverImage,
         sleepingImage,
         kitchenImage,
         washingImage
       ] = await Promise.all([
+        uploadVideoSection(sleepingFile, sleepingUrlFallback, videoPublicId_sleeping, 'Sleeping Room'),
+        uploadVideoSection(kitchenFile, kitchenUrlFallback, videoPublicId_kitchen, 'Kitchen'),
+        uploadVideoSection(washingFile, washingUrlFallback, videoPublicId_washing, 'Washing Room'),
         uploadImageSection(req.files?.['image']?.[0], fallbackImageUrl, fallbackImagePublicId, 'Cover'),
         uploadImageSection(req.files?.['image_sleeping']?.[0], imageUrl_sleeping, imagePublicId_sleeping, 'Sleeping Room'),
         uploadImageSection(req.files?.['image_kitchen']?.[0], imageUrl_kitchen, imagePublicId_kitchen, 'Kitchen'),
@@ -2273,67 +2292,64 @@ app.post(
 
       // Verify agent_id FK exists if admin passed a custom agentId; otherwise fall back to req.user.id
       let verifiedAgentId = req.user.id;
+      let resolvedUploaderRole = isAdminRole(req.user.role) ? 'admin' : 'agent';
       if (finalAgentId && finalAgentId !== req.user.id) {
         const targetAgent = await findUserById(finalAgentId);
         if (targetAgent) {
           verifiedAgentId = targetAgent.id;
+          resolvedUploaderRole = isAdminRole(targetAgent.role) ? 'admin' : 'agent';
         }
       }
 
-      await withTransaction(async (client) => {
-        await client.query(
-          `INSERT INTO listings (
-             id, title, description, rent_amount, electricity_per_unit, price_group,
-             status, is_booked, landlord_at_pg, landlord_name, landlord_phone,
-             electricity_backup, ac_room, water_geyser, latitude, longitude, address,
-             custom_categories, agent_id, agent_name, agent_phone
-           ) VALUES (
-             $1, $2, $3, $4, $5, $6,
-             $7, ($7 <> 'available'), $8, $9, $10,
-             $11, $12, $13, $14, $15, $16,
-             $17::jsonb, $18, $19, $20
-           )`,
-          [
-            listingId,
-            title.trim(),
-            (description || '').trim(),
-            rentNum,
-            parseFloat(electricityPerUnit) || 8.0,
-            calculatedPriceGroup,
-            finalStatus,
-            landlordAtPG === 'true' || landlordAtPG === true,
-            (landlordName || '').trim(),
-            (landlordPhone || '').trim(),
-            electricityBackup === 'true' || electricityBackup === true,
-            acRoom === 'true' || acRoom === true,
-            waterGeyser === 'true' || waterGeyser === true,
-            parseFloat(latitude) || 28.5355,
-            parseFloat(longitude) || 77.2090,
-            (address || 'Near Student University Hub').trim(),
-            JSON.stringify(parsedCategories),
-            verifiedAgentId,
-            finalAgentName,
-            finalAgentPhone
-          ]
-        );
+      // Single atomic batched transaction: 1 INSERT listings + 1 UNNEST INSERT listing_media (zero post-insert SELECTs)
+      const createdListing = await createListingWithMedia(
+        [
+          listingId,
+          title.trim(),
+          (description || '').trim(),
+          rentNum,
+          parseFloat(electricityPerUnit) || 8.0,
+          calculatedPriceGroup,
+          finalStatus,
+          landlordAtPG === 'true' || landlordAtPG === true,
+          (landlordName || '').trim(),
+          (landlordPhone || '').trim(),
+          electricityBackup === 'true' || electricityBackup === true,
+          acRoom === 'true' || acRoom === true,
+          waterGeyser === 'true' || waterGeyser === true,
+          parseFloat(latitude) || 28.5355,
+          parseFloat(longitude) || 77.2090,
+          (address || 'Near Student University Hub').trim(),
+          JSON.stringify(parsedCategories),
+          verifiedAgentId,
+          finalAgentName,
+          finalAgentPhone
+        ],
+        mediaEntries
+      );
 
-        for (const m of mediaEntries) {
-          if (!m.url) continue;
-          await client.query(
-            `INSERT INTO listing_media (listing_id, media_kind, section, url, public_id)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [listingId, m.mediaKind, m.section, m.url, m.publicId || null]
-          );
-        }
-      });
-
-      const createdListing = await getListingById(listingId);
       res.status(201).json({
         success: true,
         message: 'Room listing added successfully',
-        data: createdListing
+        data: {
+          ...createdListing,
+          uploaderRole: resolvedUploaderRole,
+          hasPendingDeleteRequest: false
+        }
       });
     } catch (err) {
+      // Clean up any staged Multer temp files if upload/DB save failed
+      if (req.files && typeof req.files === 'object') {
+        Object.values(req.files).flat().forEach((f) => {
+          if (f?.path && fs.existsSync(f.path)) {
+            try {
+              fs.unlinkSync(f.path);
+            } catch {
+              // ignore cleanup errors
+            }
+          }
+        });
+      }
       console.error('Error creating listing:', err);
       res.status(500).json({ success: false, message: 'Server error adding listing', error: err.message });
     }
@@ -2929,6 +2945,8 @@ if (fs.existsSync(distDir)) {
   });
 }
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Off-Campus Housing Server running on http://localhost:${PORT} (Neon Postgres backend)`);
 });
+server.requestTimeout = 15 * 60 * 1000; // 15 minutes for large 500MB local-fallback uploads
+server.headersTimeout = 65000;

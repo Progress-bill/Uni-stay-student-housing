@@ -1,4 +1,4 @@
-import { pool } from './pool.js';
+import { pool, withTransaction } from './pool.js';
 
 export const cleanPhone = (str) => {
   if (!str) return '';
@@ -225,12 +225,19 @@ export const findUserByToken = async (token) => {
 };
 
 export const findUserByTokenOrId = async (token, tokenUserId) => {
-  const byToken = await findUserByToken(token);
-  if (byToken) return byToken;
-  if (tokenUserId) {
-    return findUserById(tokenUserId);
+  if (!token && !tokenUserId) return null;
+  if (!tokenUserId) {
+    return findUserByToken(token);
   }
-  return null;
+  const { rows } = await pool.query(
+    `SELECT ${USER_COLUMNS}
+     FROM users
+     WHERE session_token = $1 OR id = $2
+     ORDER BY (session_token = $1) DESC
+     LIMIT 1`,
+    [token, tokenUserId]
+  );
+  return mapUserRow(rows[0]);
 };
 
 export const findUserByPhone = async (phone) => {
@@ -248,19 +255,65 @@ export const reactivateUserSuspension = async (userId) => {
 };
 
 export const getAllListings = async () => {
-  const listingsRes = await pool.query(`SELECT ${LISTING_COLUMNS} FROM listings ORDER BY created_at DESC`);
+  const [listingsRes, mediaRes] = await Promise.all([
+    pool.query(`SELECT ${LISTING_COLUMNS} FROM listings ORDER BY created_at DESC`),
+    pool.query(`SELECT ${MEDIA_COLUMNS} FROM listing_media ORDER BY id ASC`)
+  ]);
   if (listingsRes.rows.length === 0) {
     return [];
   }
-  const mediaRes = await pool.query(`SELECT ${MEDIA_COLUMNS} FROM listing_media ORDER BY id ASC`);
   return assembleListings(listingsRes.rows, mediaRes.rows);
 };
 
 export const getListingById = async (id) => {
-  const listingRes = await pool.query(`SELECT ${LISTING_COLUMNS} FROM listings WHERE id = $1 LIMIT 1`, [id]);
+  const [listingRes, mediaRes] = await Promise.all([
+    pool.query(`SELECT ${LISTING_COLUMNS} FROM listings WHERE id = $1 LIMIT 1`, [id]),
+    pool.query(`SELECT ${MEDIA_COLUMNS} FROM listing_media WHERE listing_id = $1 ORDER BY id ASC`, [id])
+  ]);
   if (!listingRes.rows[0]) return null;
-  const mediaRes = await pool.query(`SELECT ${MEDIA_COLUMNS} FROM listing_media WHERE listing_id = $1 ORDER BY id ASC`, [id]);
   return assembleListings(listingRes.rows, mediaRes.rows)[0];
+};
+
+// Atomic single-batch listing + media creation (1 INSERT listings + 1 UNNEST batch INSERT listing_media, zero post-insert SELECTs)
+export const createListingWithMedia = async (listingValues, mediaEntries = []) => {
+  const validMedia = mediaEntries.filter((m) => Boolean(m?.url));
+  const mediaKinds = validMedia.map((m) => m.mediaKind);
+  const sections = validMedia.map((m) => m.section);
+  const urls = validMedia.map((m) => m.url);
+  const publicIds = validMedia.map((m) => m.publicId || null);
+
+  return withTransaction(async (client) => {
+    const listingRes = await client.query(
+      `INSERT INTO listings (
+         id, title, description, rent_amount, electricity_per_unit, price_group,
+         status, is_booked, landlord_at_pg, landlord_name, landlord_phone,
+         electricity_backup, ac_room, water_geyser, latitude, longitude, address,
+         custom_categories, agent_id, agent_name, agent_phone
+       ) VALUES (
+         $1, $2, $3, $4, $5, $6,
+         $7, ($7 <> 'available'), $8, $9, $10,
+         $11, $12, $13, $14, $15, $16,
+         $17::jsonb, $18, $19, $20
+       )
+       RETURNING ${LISTING_COLUMNS}`,
+      listingValues
+    );
+
+    let mediaRows = [];
+    if (validMedia.length > 0) {
+      const mediaRes = await client.query(
+        `INSERT INTO listing_media (listing_id, media_kind, section, url, public_id)
+         SELECT $1, m.media_kind, m.section, m.url, m.public_id
+         FROM unnest($2::text[], $3::text[], $4::text[], $5::text[])
+           AS m(media_kind, section, url, public_id)
+         RETURNING ${MEDIA_COLUMNS}`,
+        [listingValues[0], mediaKinds, sections, urls, publicIds]
+      );
+      mediaRows = mediaRes.rows;
+    }
+
+    return assembleListings(listingRes.rows, mediaRows)[0];
+  });
 };
 
 export const getListingMediaRows = async (listingId) => {

@@ -667,6 +667,7 @@ export default function App() {
   const handleRoomAdded = useCallback((newRoom) => {
     setListings(prev => [newRoom, ...prev]);
     setSelectedRoom(newRoom);
+    invalidateListingsCache();
   }, []);
 
   // Handler to update room status (Available / Occupied / Reserved)

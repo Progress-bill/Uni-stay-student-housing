@@ -23,8 +23,8 @@ const buildSslConfig = (url) => {
 export const pool = new Pool({
   connectionString,
   ssl: buildSslConfig(connectionString),
-  max: 10,
-  idleTimeoutMillis: 30000,
+  max: 15,
+  idleTimeoutMillis: 60000,
   connectionTimeoutMillis: 25000,
   keepAlive: true,
   keepAliveInitialDelayMillis: 10000
